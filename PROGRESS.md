@@ -1,0 +1,35 @@
+# PROGRESS
+
+## Fait
+- Moteur de jeu serveur complet (lobby, mots, indices, victime, débrief, vote + second tour, victoire, fin manuelle).
+- Confidentialité : état filtré par client ; tests dédiés.
+- Reprise après actualisation/déconnexion (jetons joueur et admin) ; aucune élimination automatique des déconnectés.
+- Chronos sur échéance serveur (débrief 3 min, vote 15 s).
+- Client React : accueil, choix pseudo/animal, vue joueur (carte secrète refermable), vue organisateur, camp SVG avec feu animé, 20 portraits d'animaux, mise en page mobile.
+- Tests : 19 unitaires + 1 test multijoueur par sockets (vrai serveur) — passent. Vérif navigateur headless : parcours complet PC (hôte) + mobile 375 px, aucun défilement horizontal, rechargement mobile OK.
+- Préparation déploiement : Dockerfile, render.yaml, /healthz.
+
+## Itération « parcours avant lancement »
+- Accueil (présentation + 2 boutons), page de création (capacité + imposteurs), rejoindre par lien ou par code, salon d'attente partagé organisateur/joueur, « Options organisateur », capacité vérifiée serveur, départ volontaire, raison de blocage du lancement.
+- Tests : 27 (dont parcours création / code / salon plein / droits / lancement anticipé).
+
+## Itération « rounds et indices »
+- Phase de découverte de 10 s (carte privée auto-ouverte, chrono serveur), « Lancer le round », indices pilotés par l'hôte avec joueur actuel et progression, tirage équitable du premier joueur sur toute la partie, rôles + statut sur les cartes de l'organisateur.
+- Tests : 32. Les tests bout en bout lancent le serveur avec `UW_DISCOVERY_MS=400` pour ne pas attendre 10 s.
+
+## Itération « victime à l'unanimité »
+- Phase de victime de 30 s : unanimité des imposteurs survivants, compteurs n/total, « Valider la cible », tirage au sort à l'échéance sans unanimité, plus d'arbitrage de l'organisateur. 38 tests (cas unanimité, désaccord, absence de vote, imposteur éliminé, validation juste avant l'échéance).
+
+## Itération « rejouer + mélange initial »
+- Nouvelle partie / Recommencer dans le même salon (reset serveur complet), animation de mélange unique par partie avec rôles masqués côté client jusqu'à la révélation, son facultatif. 44 tests ; les tests bout en bout utilisent `UW_SHUFFLE_MS=300`.
+
+## Itération « indices confirmés, vote verrouillé, sans son »
+- Son supprimé (animation conservée). Indices confirmés par le joueur attendu avec garde anti double-clic. Vote collectif : sélection locale, vote blanc, confirmation verrouillée serveur, badge « a voté », blancs/absences dans les résultats. 54 tests.
+
+## Itération « conditions de victoire »
+- Règle unique (imposteurs ≥ civils vivants → imposteurs ; 0 imposteur → civils), vérifiée après l'attaque, après le vote, avant tout nouveau round ; fin automatique et synchronisée ; fin manuelle supprimée ; vote blanc en tête → aucune élimination. 64 tests.
+
+## Non fait / à faire
+- **Déploiement réel** : aucun accès hébergeur dans cet environnement (pas de CLI/identifiants). Étapes dans le README.
+- Test avec de vrais joueurs sur téléphones et réseaux variés (à faire avant la soirée).
+- Idées : changer d'animal dans le salon, pause des chronos, persistance des salons, sons.

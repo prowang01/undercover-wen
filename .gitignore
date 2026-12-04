@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-server
+*.log
+*.tmp
+.vite
+coverage
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.claude/

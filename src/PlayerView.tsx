@@ -1,0 +1,393 @@
+import { useEffect, useState } from 'react';
+import type { ActionResult, ClientState } from '../shared/types';
+import { ANIMALS } from '../shared/animals';
+import { Animal } from './animals';
+import { Lobby } from './Lobby';
+import { removeToken, emitAck } from './socket';
+import { AnnouncementBanner, Camp, Countdown, CurrentSpeaker, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+
+interface Props {
+  state: ClientState;
+  now: number;
+  act: (type: string, payload?: Record<string, unknown>) => Promise<ActionResult>;
+  join: (name: string, animal: string) => Promise<ActionResult>;
+}
+
+export function PlayerView({ state, now, act, join }: Props) {
+  if (state.viewer === 'visitor') return <JoinForm state={state} join={join} />;
+  return <Playing state={state} now={now} act={act} />;
+}
+
+function JoinForm({ state, join }: { state: ClientState; join: Props['join'] }) {
+  const [name, setName] = useState('');
+  const [animal, setAnimal] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (state.phase !== 'lobby') {
+    return (
+      <div className="panel center">
+        <h2>Partie déjà commencée</h2>
+        <p>Cette partie a déjà commencé : plus personne ne peut la rejoindre. Si tu y participais, rouvre le lien depuis le même navigateur.</p>
+        <a className="btn" href="/">Retour à l’accueil</a>
+      </div>
+    );
+  }
+  if (state.players.length >= state.maxPlayers) {
+    return (
+      <div className="panel center">
+        <h2>Salon complet</h2>
+        <p>Les {state.maxPlayers} places de ce salon sont prises.</p>
+        <a className="btn" href="/">Retour à l’accueil</a>
+      </div>
+    );
+  }
+
+  const submit = async () => {
+    setBusy(true);
+    const r = await join(name, animal);
+    setBusy(false);
+    if (!r.ok) setError(r.error);
+  };
+
+  return (
+    <div className="panel">
+      <h2>Rejoindre le salon {state.code}</h2>
+      <label className="field">
+        <span>Ton pseudo</span>
+        <input
+          value={name}
+          maxLength={20}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Ex. Wen"
+          autoComplete="off"
+        />
+      </label>
+      <p className="muted">Choisis ton animal ({state.players.length} / {state.maxPlayers} joueurs au camp) :</p>
+      <div className="animal-grid">
+        {ANIMALS.map((a) => {
+          const taken = state.takenAnimals.includes(a.id);
+          return (
+            <button
+              key={a.id}
+              type="button"
+              disabled={taken}
+              className={`animal-opt ${animal === a.id ? 'selected' : ''}`}
+              onClick={() => setAnimal(a.id)}
+              aria-pressed={animal === a.id}
+            >
+              <Animal id={a.id} size={56} className={taken ? 'dim' : ''} />
+              <span>{taken ? 'Pris' : a.name}</span>
+            </button>
+          );
+        })}
+      </div>
+      {error && <p className="error">{error}</p>}
+      <button className="btn btn-primary big" disabled={!name.trim() || !animal || busy} onClick={submit}>
+        Rejoindre
+      </button>
+    </div>
+  );
+}
+
+function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
+  const me = state.me;
+  const [cardOpen, setCardOpen] = useState(true);
+  const [err, setErr] = useState('');
+  const phase = state.phase;
+  const round = state.round;
+  // La carte s'ouvre toute seule à la découverte, puis se range au début des indices (reste consultable).
+  // Sélection provisoire du vote collectif : locale, ce n'est PAS un vote enregistré.
+  const [sel, setSel] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setSel(undefined), [phase, round, state.voteStage]);
+  useEffect(() => {
+    if (phase === 'discovery') setCardOpen(true);
+    else if (phase === 'clues') setCardOpen(false);
+  }, [phase, round]);
+  if (!me) return null;
+  const leave = async () => {
+    await emitAck('player:leave', {});
+    removeToken('player', state.code);
+  };
+  const mePub = state.players.find((p) => p.id === me.id)!;
+  const byId = (id: string) => state.players.find((p) => p.id === id);
+  const activeId = state.phase === 'clues' ? state.order[state.currentIdx] : null;
+  const isImpostor = me.role === 'impostor';
+
+  const run = async (type: string, payload: Record<string, unknown>) => {
+    const r = await act(type, payload);
+    setErr(r.ok ? '' : r.error);
+  };
+
+  // Sélection pour le camp (vue contextuelle)
+  let pickable: string[] | undefined;
+  let onPick: ((id: string) => void) | undefined;
+  let selectedId: string | null | undefined;
+  const vs = me.victim;
+  if (state.phase === 'victim' && isImpostor && me.alive) {
+    pickable = state.players.filter((p) => p.alive && state.me && p.id !== me.id && !me.teammates.includes(p.id)).map((p) => p.id);
+    onPick = (id) => run('pickVictim', { targetId: me.myPick === id ? null : id });
+    selectedId = me.myPick;
+  } else if (state.phase === 'vote' && me.alive) {
+    const base = state.candidates ?? state.players.filter((p) => p.alive).map((p) => p.id);
+    if (me.myVote === undefined) {
+      pickable = base.filter((id) => id !== me.id);
+      onPick = (id) => setSel((cur) => (cur === id ? undefined : id));
+      selectedId = sel && sel !== 'blank' ? sel : null;
+    } else {
+      selectedId = me.myVote; // vote confirmé et verrouillé (visible de toi seul)
+    }
+  }
+
+  const myTurn = activeId === me.id;
+
+  if (state.phase === 'lobby') {
+    return (
+      <div className="player-layout">
+        <header className="me-bar">
+          <Animal id={mePub.animal} size={52} />
+          <div>
+            <strong>{mePub.name}</strong>
+            <small>Salon {state.code}</small>
+          </div>
+          <span className={`dot ${state.hostConnected ? 'on' : ''}`} title="Organisateur connecté" />
+        </header>
+        <Lobby state={state} isHost={false} act={act} onLeave={leave} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="player-layout">
+      <header className="me-bar">
+        <Animal id={mePub.animal} size={52} className={me.alive ? '' : 'dim'} />
+        <div>
+          <strong>{mePub.name}</strong>
+          <small>{me.alive ? 'Au camp' : 'Spectateur·rice'}</small>
+        </div>
+        <span className={`dot ${state.hostConnected ? 'on' : ''}`} title="Organisateur connecté" />
+      </header>
+
+      <SecretCard open={cardOpen} setOpen={setCardOpen} state={state} discovering={state.phase === 'discovery'} />
+
+      <section className="panel phase">
+        <div className="phase-head">
+          <h2>{PHASE_LABEL[state.phase]}{state.round > 0 && state.phase !== 'ended' ? ` · Round ${state.round}` : ''}</h2>
+          {(state.phase === 'discovery' || state.phase === 'victim' || state.phase === 'debrief' || state.phase === 'vote') && (
+            <Countdown deadline={state.deadline} now={now} total={state.phase === 'vote' ? 15000 : state.phase === 'discovery' ? 10000 : state.phase === 'victim' ? 30000 : undefined} />
+          )}
+        </div>
+
+        {(state.phase === 'debrief' || state.phase === 'vote' || state.phase === 'words' || state.phase === 'clues') && (
+          <AnnouncementBanner a={state.announcement} players={state.players} />
+        )}
+
+        {state.phase === 'words' && (
+          <p>
+            L’organisateur prépare les mots du round {state.round}. Les rôles de la partie ne changent pas.
+          </p>
+        )}
+        {state.phase === 'shuffle' && <ShuffleDeck />}
+        {state.phase === 'discovery' && (
+          <p className="callout">Découvre ta carte. Les indices commencent bientôt.</p>
+        )}
+
+        {state.phase === 'clues' && (
+          <>
+            <CurrentSpeaker state={state} meId={me.id} />
+            {myTurn && (
+              <button
+                className="btn btn-primary big"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  await run('clueDone', { index: state.currentIdx });
+                  setBusy(false);
+                }}
+              >
+                J’ai donné mon indice
+              </button>
+            )}
+            <ol className="order">
+              {state.order.map((id, i) => (
+                <li key={id} className={i === state.currentIdx ? 'now' : i < state.currentIdx ? 'done' : ''}>
+                  {byId(id)?.name}
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+
+        {state.phase === 'victim' &&
+          (isImpostor && me.alive && vs ? (
+            <>
+              <p>
+                Choisissez le même civil pour obtenir l’accord. Tu peux changer de cible jusqu’à la fin du chrono.
+                Sans unanimité, un civil sera tiré au sort.
+              </p>
+              <ul className="teampicks">
+                {Object.entries(me.teamPicks).map(([id, target]) => (
+                  <li key={id}>
+                    {byId(id)?.name}
+                    {id === me.id ? ' (toi)' : ''} → <strong>{target ? byId(target)?.name : '—'}</strong>
+                  </li>
+                ))}
+              </ul>
+              {vs.unanimous && (
+                <p className="callout" role="status">Unanimité sur {byId(vs.unanimous)?.name} ({vs.total}/{vs.total}).</p>
+              )}
+              <button className="btn btn-primary big" disabled={!vs.unanimous} onClick={() => run('confirmVictim', {})}>
+                Valider la cible
+              </button>
+            </>
+          ) : (
+            <p className="wait">Le camp s’endort… Patiente pendant que la nuit passe.</p>
+          ))}
+
+        {state.phase === 'debrief' && <p>Discutez sur Discord : qui est suspect ? Le vote arrive.</p>}
+
+        {state.phase === 'vote' && (
+          <>
+            {me.alive ? (
+              <>
+                <p>
+                  {state.voteStage === 2 ? 'Second tour entre ex æquo : touche' : 'Touche'} un survivant pour le sélectionner,
+                  puis confirme. Ton choix reste privé jusqu’au dépouillement.
+                </p>
+                <p className="muted">{state.ballots.cast}/{state.ballots.total} votes confirmés</p>
+              </>
+            ) : (
+              <p className="wait">Tu observes le vote des survivants.</p>
+            )}
+          </>
+        )}
+
+        {state.phase === 'ended' && (
+          <>
+            <EndPanel state={state} />
+            <p className="wait">L’organisateur peut lancer une nouvelle partie dans ce salon.</p>
+          </>
+        )}
+        {err && <p className="error">{err}</p>}
+      </section>
+
+      <section className="camp-wrap">
+        <Camp
+          players={state.players}
+          activeId={activeId}
+          meId={me.id}
+          pickable={pickable}
+          onPick={onPick}
+          selectedId={selectedId}
+          highlightIds={vs?.unanimous ? [vs.unanimous] : undefined}
+          votedIds={state.votedIds}
+          order={state.phase === 'clues' ? state.order : undefined}
+          tag={(p) => {
+            if (vs && p.alive && pickable?.includes(p.id)) return <b className="count">{vs.tally[p.id] ?? 0}/{vs.total}</b>;
+            if (p.revealedRole) return roleLabel(p.revealedRole);
+            if (me.teammates.includes(p.id)) return <b className="mate">coéquipier</b>;
+            if (p.id === me.id) return 'toi';
+            return null;
+          }}
+        />
+      </section>
+
+      {state.phase === 'vote' && me.alive && (
+        <div className="vote-dock" role="region" aria-label="Mon vote">
+          {me.myVote !== undefined ? (
+            <p className="vote-locked" role="status">
+              {me.myVote ? `Vote confirmé : ${byId(me.myVote)?.name} 🔒` : 'Vote blanc confirmé 🔒'}
+            </p>
+          ) : (
+            <>
+              <p className="vote-choice">
+                Ton choix : <strong>{sel === 'blank' ? 'Vote blanc' : sel ? byId(sel)?.name : '—'}</strong>
+              </p>
+              <div className="btn-row">
+                <button
+                  className={`btn ${sel === 'blank' ? 'btn-primary' : ''}`}
+                  aria-pressed={sel === 'blank'}
+                  onClick={() => setSel((cur) => (cur === 'blank' ? undefined : 'blank'))}
+                >
+                  Vote blanc
+                </button>
+                <button
+                  className="btn btn-primary"
+                  disabled={!sel || busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    await run('vote', { targetId: sel === 'blank' ? null : sel });
+                    setBusy(false);
+                  }}
+                >
+                  Confirmer mon vote
+                </button>
+              </div>
+            </>
+          )}
+          {err && <p className="error">{err}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SecretCard({ open, setOpen, state, discovering }: { open: boolean; setOpen: (b: boolean) => void; state: ClientState; discovering: boolean }) {
+  const me = state.me!;
+  if (!me.role) return null;
+  const mates = me.teammates.map((id) => state.players.find((p) => p.id === id)).filter(Boolean);
+  return (
+    <section className={`secret ${open ? 'open' : ''} ${discovering ? 'envelope' : ''}`} key={discovering ? `d${state.round}` : 'k'}>
+      <button className="secret-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? 'Masquer ma carte' : 'Voir ma carte secrète'}
+      </button>
+      {open && (
+        <div className="secret-body">
+          <div className="secret-role">Tu es {me.role === 'civil' ? 'civil' : 'imposteur'}</div>
+          <div className="secret-word">{me.word ?? <span className="muted">Mot du prochain round à venir…</span>}</div>
+          {me.role === 'impostor' && (
+            <div className="secret-mates">
+              Équipe : {mates.length ? mates.map((m) => m!.name).join(', ') : 'tu es seul·e'}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function EndPanel({ state }: { state: ClientState }) {
+  const roles = state.reveal?.roles ?? {};
+  const aliveOf = (r: string) => state.players.filter((p) => p.alive && roles[p.id] === r).length;
+  const imp = aliveOf('impostor');
+  const civ = aliveOf('civil');
+  const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  return (
+    <div className="end">
+      <p className={`winner ${state.winner}`}>
+        {state.winner === 'civil' ? 'Les civils gagnent !' : 'Les imposteurs gagnent !'}
+      </p>
+      <p className="center" role="status">
+        {state.winner === 'civil'
+          ? 'Tous les imposteurs ont été éliminés.'
+          : 'Les imposteurs sont au moins aussi nombreux que les civils.'}
+        <small>
+          Survivants : {plural(imp, 'imposteur')} · {plural(civ, 'civil')}
+        </small>
+      </p>
+      <ul className="reveal">
+        {state.players.map((p) => (
+          <li key={p.id} className={roles[p.id]}>
+            <Animal id={p.animal} size={32} className={p.alive ? '' : 'dim'} /> {p.name} — {roles[p.id] ? roleLabel(roles[p.id]) : '?'}
+          </li>
+        ))}
+      </ul>
+      {state.reveal?.history.length ? (
+        <p className="muted">
+          Mots : {state.reveal.history.map((h) => `${h.civil} / ${h.impostor}`).join(' · ')}
+        </p>
+      ) : null}
+    </div>
+  );
+}

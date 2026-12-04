@@ -1,0 +1,15 @@
+# Blueprint Render : UN seul Web Service Node (HTTP + WebSocket), offre gratuite.
+# Aucune base de données, aucun disque, aucun worker, aucun cron : rien de payant.
+services:
+  - type: web
+    name: undercover-wen
+    runtime: node
+    plan: free
+    # Installe aussi les devDependencies (vite, esbuild, typescript) nécessaires au build.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
