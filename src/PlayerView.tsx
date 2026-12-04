@@ -222,10 +222,8 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
         {state.phase === 'victim' &&
           (isImpostor && me.alive && vs ? (
             <>
-              <p>
-                Choisissez le même civil pour obtenir l’accord. Tu peux changer de cible jusqu’à la fin du chrono.
-                Sans unanimité, un civil sera tiré au sort.
-              </p>
+              <h3>Choisissez votre cible</h3>
+              <p>Choisissez tous le même civil.</p>
               <ul className="teampicks">
                 {Object.entries(me.teamPicks).map(([id, target]) => (
                   <li key={id}>
@@ -234,12 +232,15 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
                   </li>
                 ))}
               </ul>
-              {vs.unanimous && (
-                <p className="callout" role="status">Unanimité sur {byId(vs.unanimous)?.name} ({vs.total}/{vs.total}).</p>
-              )}
+              <p className={vs.unanimous ? 'callout' : 'muted'} role="status">
+                {vs.unanimous
+                  ? `Vous avez tous choisi ${byId(vs.unanimous)?.name} · ${vs.total}/${vs.total}`
+                  : 'Vous devez choisir la même cible.'}
+              </p>
               <button className="btn btn-primary big" disabled={!vs.unanimous} onClick={() => run('confirmVictim', {})}>
-                Valider la cible
+                {vs.unanimous ? `Confirmer l’élimination de ${byId(vs.unanimous)?.name}` : 'En attente d’un accord'}
               </button>
+              <small>Sans accord à la fin du chrono, un civil sera éliminé au hasard.</small>
             </>
           ) : (
             <p className="wait">Le camp s’endort… Patiente pendant que la nuit passe.</p>
@@ -285,7 +286,7 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
           order={state.phase === 'clues' ? state.order : undefined}
           tag={(p) => {
             if (vs && p.alive && pickable?.includes(p.id)) return <b className="count">{vs.tally[p.id] ?? 0}/{vs.total}</b>;
-            if (p.revealedRole) return roleLabel(p.revealedRole);
+            if (p.revealedRole) return <span className={`rolechip ${p.revealedRole}`}>{roleLabel(p.revealedRole)}</span>;
             if (me.teammates.includes(p.id)) return <b className="mate">coéquipier</b>;
             if (p.id === me.id) return 'toi';
             return null;
@@ -343,12 +344,26 @@ function SecretCard({ open, setOpen, state, discovering }: { open: boolean; setO
         {open ? 'Masquer ma carte' : 'Voir ma carte secrète'}
       </button>
       {open && (
-        <div className="secret-body">
-          <div className="secret-role">Tu es {me.role === 'civil' ? 'civil' : 'imposteur'}</div>
+        <div className={`secret-body ${me.role}`}>
+          <div className={`secret-role ${me.role}`}>Tu es {me.role === 'civil' ? 'CIVIL' : 'IMPOSTEUR'}</div>
           <div className="secret-word">{me.word ?? <span className="muted">Mot du prochain round à venir…</span>}</div>
           {me.role === 'impostor' && (
             <div className="secret-mates">
-              Équipe : {mates.length ? mates.map((m) => m!.name).join(', ') : 'tu es seul·e'}
+              {mates.length === 0 ? (
+                'Tu es le seul imposteur'
+              ) : (
+                <>
+                  Coéquipiers :
+                  <ul className="mates-list">
+                    {mates.map((m) => (
+                      <li key={m!.id} className={m!.alive ? '' : 'dead'}>
+                        <Animal id={m!.animal} size={28} className={m!.alive ? '' : 'dim'} /> {m!.name}{' '}
+                        <small>{m!.alive ? '(en vie)' : '(éliminé·e)'}</small>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -379,7 +394,7 @@ export function EndPanel({ state }: { state: ClientState }) {
       <ul className="reveal">
         {state.players.map((p) => (
           <li key={p.id} className={roles[p.id]}>
-            <Animal id={p.animal} size={32} className={p.alive ? '' : 'dim'} /> {p.name} — {roles[p.id] ? roleLabel(roles[p.id]) : '?'}
+            <Animal id={p.animal} size={32} className={p.alive ? '' : 'dim'} /> {p.name} — {roles[p.id] ? <span className={`rolechip ${roles[p.id]}`}>{roleLabel(roles[p.id])}</span> : '?'}
           </li>
         ))}
       </ul>

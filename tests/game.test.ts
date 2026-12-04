@@ -92,20 +92,37 @@ describe('votes', () => {
     expect(g.announcement).toMatchObject({ kind: 'vote', outcome: 'eliminated', blank: 1, absent: 3 });
     expect((g.announcement as { tally: Record<string, number> }).tally).toEqual({ [al[1].id]: 3 });
   });
-  it('vote blanc en tête ou à égalité avec la tête : aucune élimination, sans second tour', () => {
-    for (const blanks of [3, 2]) {
-      const { g } = setup(8, 2);
-      toVote(g);
-      const al = g.alive();
-      g.vote(al[0].id, al[1].id);
-      g.vote(al[2].id, al[1].id);
-      for (let i = 0; i < blanks; i++) g.vote(al[3 + i].id, null);
-      const before = g.alive().length;
-      g.closeVote();
-      expect(g.announcement).toMatchObject({ outcome: 'blank', blank: blanks });
-      expect(g.alive().length).toBe(before);
-      expect(g.phase).toBe('words'); // pas de second tour
-    }
+  it('un seul vote contre un joueur suffit malgré de nombreux votes blancs', () => {
+    const { g } = setup(8, 2);
+    toVote(g);
+    const al = g.alive();
+    g.vote(al[0].id, al[1].id);
+    for (let i = 2; i < 6; i++) g.vote(al[i].id, null);
+    g.closeVote();
+    expect(g.announcement).toMatchObject({ outcome: 'eliminated', eliminatedId: al[1].id, blank: 4 });
+    expect(al[1].alive).toBe(false);
+  });
+  it('tous votes blancs : aucun vote contre un joueur, aucune élimination', () => {
+    const { g } = setup(8, 2);
+    toVote(g);
+    const al = g.alive();
+    for (let i = 0; i < 4; i++) g.vote(al[i].id, null);
+    const before = g.alive().length;
+    g.closeVote();
+    expect(g.announcement).toMatchObject({ outcome: 'none', blank: 4 });
+    expect(g.alive().length).toBe(before);
+  });
+  it('clôture anticipée : tous les survivants confirmés (blancs compris), résolution unique', () => {
+    const { g } = setup(8, 2);
+    toVote(g);
+    const al = g.alive();
+    al.slice(0, -1).forEach((p, i) => expect(g.vote(p.id, i === 0 ? al[1].id : null).ok).toBe(true));
+    expect(g.phase).toBe('vote'); // un survivant n'a pas confirmé
+    expect(g.vote(al[al.length - 1].id, null).ok).toBe(true);
+    expect(g.phase).not.toBe('vote');
+    expect(g.announcement).toMatchObject({ outcome: 'eliminated', eliminatedId: al[1].id, absent: 0 });
+    expect(g.alive().length).toBe(al.length - 1);
+    expect(g.closeVote().ok).toBe(false); // pas de double dépouillement
   });
   it('vote blanc inférieur à la tête : le joueur en tête est éliminé', () => {
     const { g } = setup(8, 2);
@@ -147,23 +164,19 @@ describe('votes', () => {
     expect(target.alive).toBe(false);
     expect(target.revealed).toBe(true);
   });
-  it('égalité : second tour puis aucune élimination si nouvelle égalité', () => {
-    const { g, advance } = setup(8, 2);
+  it('égalité en tête entre joueurs : aucune élimination, sans second tour', () => {
+    const { g } = setup(8, 2);
     toVote(g);
-    const [a, b, c, d] = g.alive();
+    const [a, b, c, d, e] = g.alive();
     g.vote(a.id, b.id);
     g.vote(b.id, a.id);
-    g.closeVote();
-    expect(g.phase).toBe('vote');
-    expect(g.voteStage).toBe(2);
-    expect(g.vote(c.id, d.id).ok).toBe(false); // hors candidats
-    g.vote(c.id, a.id);
-    g.vote(d.id, b.id);
-    advance(VOTE_MS + 1);
+    g.vote(c.id, null);
+    g.vote(d.id, null);
+    g.vote(e.id, null);
     const before = g.alive().length;
-    g.tick();
-    expect(g.alive().length).toBe(before);
+    g.closeVote();
     expect(g.announcement).toMatchObject({ kind: 'vote', outcome: 'tie' });
+    expect(g.alive().length).toBe(before);
     expect(g.phase).toBe('words');
   });
   it('aucun vote : aucune élimination', () => {
@@ -728,5 +741,36 @@ describe('vote : confidentialité de l’indicateur « a voté »', () => {
     expect(own.me!.myVote).toBe(b.id);
     expect(JSON.stringify(v)).not.toContain(`"${a.id}":"${b.id}"`);
     expect(viewFor(g, { kind: 'visitor' }, 0).votedIds).toHaveLength(2);
+  });
+});
+
+describe('carte privée des imposteurs', () => {
+  it('coéquipiers connus des seuls imposteurs et de l’organisateur, jamais avant la révélation', () => {
+    const { g } = setup(7, 2);
+    const [i1, i2] = g.players.filter((p) => p.role === 'impostor');
+    const civ = g.players.find((p) => p.role === 'civil')!;
+    expect(g.phase).toBe('words');
+    expect(viewFor(g, { kind: 'player', id: i1.id }, 0).me!.teammates).toEqual([]);
+    g.setWords('Plage', 'Désert');
+    if (g.phase === 'shuffle') {
+      expect(viewFor(g, { kind: 'player', id: i1.id }, 0).me!.teammates).toEqual([]); // mélange
+      const adv = (g as unknown as { adv: (ms: number) => number }).adv;
+      adv(SHUFFLE_MS + 1);
+      g.tick();
+    }
+    expect(viewFor(g, { kind: 'player', id: i1.id }, 0).me!.teammates).toEqual([i2.id]);
+    expect(viewFor(g, { kind: 'player', id: i2.id }, 0).me!.teammates).toEqual([i1.id]);
+    expect(viewFor(g, { kind: 'player', id: civ.id }, 0).me!.teammates).toEqual([]);
+    i2.alive = false; // éliminé : reste listé, le client distingue via `alive`
+    expect(viewFor(g, { kind: 'player', id: i1.id }, 0).me!.teammates).toEqual([i2.id]);
+  });
+  it('imposteur seul : liste vide', () => {
+    const { g } = setup(5, 1);
+    g.setWords('Plage', 'Désert');
+    const adv = (g as unknown as { adv: (ms: number) => number }).adv;
+    adv(SHUFFLE_MS + 1);
+    g.tick();
+    const imp = g.aliveImpostors()[0];
+    expect(viewFor(g, { kind: 'player', id: imp.id }, 0).me!.teammates).toEqual([]);
   });
 });

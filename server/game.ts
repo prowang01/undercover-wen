@@ -402,6 +402,8 @@ export class Game {
     }
     if (this.votes.has(playerId)) return fail('Ton vote est déjà confirmé.');
     this.votes.set(playerId, targetId); // null = vote blanc explicite ; verrouillé ensuite
+    // Tous les survivants ont confirmé : clôture immédiate, même dépouillement qu'à l'expiration.
+    if (this.alive().every((a) => this.votes.has(a.id))) return this.closeVote();
     return ok;
   }
 
@@ -412,25 +414,14 @@ export class Game {
       if (!target || !this.player(voter)?.alive) continue;
       tally[target] = (tally[target] ?? 0) + 1;
     }
+    // Les votes blancs sont comptés à part : ils ne concurrencent jamais les votes contre un joueur.
     const lead = leaders(tally);
-    const topVotes = lead.length ? tally[lead[0]] : 0;
-    const blankVotes = [...this.votes.entries()].filter(([v, t]) => t === null && this.player(v)?.alive).length;
-    // Vote blanc en tête (ou à égalité avec la tête) : aucune élimination, sans second tour.
-    const blankLeads = blankVotes > 0 && blankVotes >= topVotes;
-
-    if (!blankLeads && lead.length > 1 && this.voteStage === 1) {
-      this.voteStage = 2;
-      this.candidates = lead;
-      this.votes.clear();
-      this.deadline = this.now() + VOTE_MS;
-      return ok;
-    }
 
     const round = this.round;
     const confirmed = [...this.votes.entries()].filter(([v]) => this.player(v)?.alive);
     const blank = confirmed.filter(([, t]) => t === null).length;
     const absent = this.alive().length - confirmed.length;
-    if (!blankLeads && lead.length === 1) {
+    if (lead.length === 1) {
       const e = this.player(lead[0])!;
       e.alive = false;
       e.revealed = true;
@@ -439,7 +430,7 @@ export class Game {
       this.announcement = {
         kind: 'vote',
         round,
-        outcome: blankLeads ? 'blank' : lead.length > 1 ? 'tie' : 'none',
+        outcome: lead.length > 1 ? 'tie' : 'none',
         tally,
         blank,
         absent,

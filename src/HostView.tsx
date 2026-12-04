@@ -162,7 +162,7 @@ export function HostView({ state, now, act, adminLink }: Props) {
               <h3>Choix secret des imposteurs</h3>
               <Countdown deadline={state.deadline} now={now} total={30000} />
               <p className="muted">
-                Accord à l’unanimité des imposteurs survivants ; sinon, à l’échéance, un civil vivant est tiré au sort.
+                Les imposteurs vivants doivent choisir la même cible ; sans accord à l’échéance, un civil est éliminé au hasard.
                 Aucune décision à prendre : la phase se termine seule.
               </p>
               <ul className="teampicks">
@@ -173,9 +173,9 @@ export function HostView({ state, now, act, adminLink }: Props) {
                 ))}
               </ul>
               {host.victim?.unanimous ? (
-                <p className="callout">Unanimité sur {byId(host.victim.unanimous)?.name} ({host.victim.total}/{host.victim.total}).</p>
+                <p className="callout">Ils ont tous choisi {byId(host.victim.unanimous)?.name} · {host.victim.total}/{host.victim.total}</p>
               ) : (
-                <p className="muted">Pas d’unanimité pour l’instant.</p>
+                <p className="muted">Pas encore d’accord sur la cible.</p>
               )}
             </>
           )}
@@ -230,7 +230,7 @@ export function HostView({ state, now, act, adminLink }: Props) {
                     <span className={`dot ${p.connected ? 'on' : ''}`} /> {p.connected ? 'connecté' : 'hors ligne'}
                     {!p.alive && ' · éliminé'}
                   </td>
-                  <td>{host.roles[p.id] ? roleLabel(host.roles[p.id]) : '—'}</td>
+                  <td>{host.roles[p.id] ? <span className={`rolechip ${host.roles[p.id]}`}>{roleLabel(host.roles[p.id])}</span> : '—'}</td>
                   <td>{host.words[p.id] ?? '—'}</td>
                 </tr>
               ))}

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Announcement, ClientState, PublicPlayer, Role } from '../shared/types';
 import { Animal } from './animals';
 import { ANIMALS } from '../shared/animals';
@@ -56,17 +56,178 @@ interface CampProps {
   votedIds?: string[];
 }
 
+/** Position du feu dans camp-night.webp (en fraction de l’image) et taille de son emprise (px à l’échelle 1672×941). */
+const IMG_W = 1672;
+const IMG_H = 941;
+const FIRE_Y = 0.52;
+const FIRE_RX = 110;
+const FIRE_RY = 90;
+
+interface CampLayout {
+  height: number;
+  seatW: number;
+  portrait: number;
+  seats: { x: number; y: number }[];
+  /** Échelle d’affichage de l’image (px d’écran par px d’image). */
+  scale: number;
+}
+
+/**
+ * Place les joueurs en anneaux elliptiques autour du feu de l’image.
+ * L’image est affichée en `cover` ancrée sur le feu (50 % / 52 %) : le feu reste donc
+ * à (W/2, 0,52·H) quelle que soit la taille, et son emprise suit l’échelle de l’image.
+ */
+export function computeCampLayout(W: number, n: number): CampLayout {
+  const compact = W < 520;
+  const seatW = compact ? 84 : 104;
+  const seatH = compact ? 112 : 136;
+  const portrait = compact ? 58 : 76;
+  const minH = Math.max(compact ? 380 : 420, Math.ceil(W / 1.9));
+  // Échelle de l’image indépendante de la hauteur : le feu garde une taille raisonnable même sur un camp haut.
+  const scale = Math.max(W / IMG_W, 0.6);
+  const gapX = seatW * 0.96;
+  const gapY = seatH * 0.96;
+
+  /** Anneau initial puis relaxation : les sièges se repoussent entre eux et évitent l’emprise du feu. */
+  const attempt = (H: number) => {
+    const s = scale;
+    const cx = W / 2;
+    const cy = FIRE_Y * H;
+    const ex = FIRE_RX * 0.75 * s + seatW * 0.35;
+    const ey = FIRE_RY * 0.85 * s + seatH * 0.35;
+    const minX = seatW / 2 + 2;
+    const maxX = W - seatW / 2 - 2;
+    const minY = seatH / 2 + 12;
+    const maxY = H - seatH / 2 - 6;
+    const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+      const ring = n > 8 ? 1 + (i % 2) * 0.55 : 1;
+      pts.push({ x: cx + Math.cos(a) * (ex + 4) * ring * 1.25, y: cy + Math.sin(a) * (ey + 4) * ring * 1.25 });
+    }
+    let clean = false;
+    for (let it = 0; it < 1000 && !clean; it++) {
+      clean = true;
+      for (let i = 0; i < n; i++)
+        for (let j = i + 1; j < n; j++) {
+          const dx = pts[j].x - pts[i].x;
+          const dy = pts[j].y - pts[i].y;
+          const px = gapX - Math.abs(dx);
+          const py = gapY - Math.abs(dy);
+          if (px > 0.5 && py > 0.5) {
+            clean = false;
+            if (px / gapX < py / gapY) {
+              const m = (dx >= 0 ? 1 : -1) * px * 0.5;
+              pts[i].x -= m; pts[j].x += m;
+            } else {
+              const m = (dy >= 0 ? 1 : -1) * py * 0.5;
+              pts[i].y -= m; pts[j].y += m;
+            }
+          }
+        }
+      for (const p of pts) {
+        const u = (p.x - cx) / ex;
+        const v = (p.y - cy) / ey;
+        const d = Math.hypot(u, v);
+        if (d < 1) {
+          clean = false;
+          const k = d < 1e-6 ? 1 : 1 / d;
+          p.x = cx + (d < 1e-6 ? 1 : u) * k * ex;
+          p.y = cy + (d < 1e-6 ? 0 : v) * k * ey;
+        }
+        p.x = Math.min(maxX, Math.max(minX, p.x));
+        p.y = Math.min(maxY, Math.max(minY, p.y));
+      }
+    }
+    // Vérification finale (le recadrage aux bords peut recréer des chevauchements).
+    for (let i = 0; i < n; i++) {
+      if (Math.hypot((pts[i].x - cx) / ex, (pts[i].y - cy) / ey) < 0.97) { return null; }
+      for (let j = i + 1; j < n; j++)
+        if (Math.abs(pts[j].x - pts[i].x) < gapX - 1 && Math.abs(pts[j].y - pts[i].y) < gapY - 1) { return null; }
+    }
+    return pts;
+  };
+
+  let H = minH;
+  let pts = attempt(H);
+  if (!pts) {
+    // Écran étroit : rangées au-dessus et au-dessous du feu, plus un siège de chaque côté si la place le permet.
+    const ex = FIRE_RX * 0.75 * scale + seatW * 0.35;
+    const ey = FIRE_RY * 0.85 * scale + seatH * 0.35;
+    const perRow = Math.max(1, Math.floor((W - 4) / gapX));
+    const rel: { x: number; y: number }[] = [];
+    let left = n;
+    const sideX = W / 2 - ex - gapX * 0.3;
+    if (sideX >= seatW / 2 + 2 && left >= 2) {
+      rel.push({ x: sideX, y: 0 }, { x: W - sideX, y: 0 });
+      left -= 2;
+    }
+    for (let k = 0; left > 0 && k < 40; k++) {
+      for (const dir of [-1, 1]) {
+        const m = Math.min(perRow, left);
+        if (m <= 0) break;
+        const y = dir * (ey + seatH * 0.4 + k * gapY);
+        for (let i = 0; i < m; i++) rel.push({ x: W / 2 + (i - (m - 1) / 2) * gapX, y });
+        left -= m;
+      }
+    }
+    const up = Math.max(0, ...rel.map((q) => -q.y)) + seatH / 2 + 14;
+    const down = Math.max(0, ...rel.map((q) => q.y)) + seatH / 2 + 10;
+    H = Math.max(minH, Math.ceil(up / FIRE_Y), Math.ceil(down / (1 - FIRE_Y)));
+    pts = rel.map((q) => ({ x: q.x, y: FIRE_Y * H + q.y }));
+  }
+  const cy = FIRE_Y * H;
+  // Ordre de lecture : tour du feu dans le sens horaire, depuis le haut.
+  const ang = (q: { x: number; y: number }) => (Math.atan2(q.y - cy, q.x - W / 2) + Math.PI / 2 + 4 * Math.PI + 1e-6) % (2 * Math.PI);
+  const seats = pts.slice().sort((p, q) => ang(p) - ang(q));
+  return { height: H, seatW, portrait, seats, scale };
+}
+
+const EDGE_TOP = '#0d1534';
+const EDGE_BOTTOM = '#1b1425';
+/** Image à l’échelle fixe, feu calé sur (50 %, FIRE_Y·H) ; au-delà des bords, teintes de l’image fondues. */
+function campBackground(l: CampLayout) {
+  const w = Math.round(IMG_W * l.scale);
+  const h = Math.round(IMG_H * l.scale);
+  const top = Math.round(FIRE_Y * l.height - FIRE_Y * h);
+  const f = 80;
+  return {
+    backgroundImage: [
+      `linear-gradient(to bottom, ${EDGE_TOP}, transparent)`,
+      `linear-gradient(to top, ${EDGE_BOTTOM}, transparent)`,
+      `url('/assets/wen-cartoon/web/camp-night.webp')`,
+      `linear-gradient(to bottom, ${EDGE_TOP} ${top + 20}px, ${EDGE_BOTTOM} ${top + h - 20}px)`,
+    ].join(','),
+    backgroundSize: `100% ${f}px, 100% ${f}px, ${w}px ${h}px, 100% 100%`,
+    backgroundPosition: `0 ${top}px, 0 ${top + h - f}px, 50% ${top}px, 0 0`,
+    backgroundRepeat: 'no-repeat',
+  } as const;
+}
+
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setW(Math.round(el.clientWidth));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+
 export function Camp({ players, activeId, meId, selectedId, pickable, onPick, tag, order, statusAlways, highlightIds, votedIds }: CampProps) {
   const n = players.length;
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const layout = useMemo(() => computeCampLayout(width || 340, n), [width, n]);
   return (
-    <div className="camp" data-count={n}>
-      <div className="camp-center">
-        <Fire />
-      </div>
+    <div className="camp" data-count={n} ref={ref} style={{ height: layout.height, ['--sw' as string]: `${layout.seatW}px` }}>
+      <div className="camp-bg" style={campBackground(layout)} aria-hidden />
       {players.map((p, i) => {
-        const angle = (i / Math.max(n, 1)) * Math.PI * 2 - Math.PI / 2;
-        const x = 50 + Math.cos(angle) * 40;
-        const y = 50 + Math.sin(angle) * 38;
+        const { x, y } = layout.seats[i] ?? { x: 0, y: 0 };
         const clickable = !!onPick && pickable?.includes(p.id);
         const pos = order ? order.indexOf(p.id) : -1;
         const cls = [
@@ -82,7 +243,7 @@ export function Camp({ players, activeId, meId, selectedId, pickable, onPick, ta
         const inner = (
           <>
             <span className="seat-portrait">
-              <Animal id={p.animal} size={72} />
+              <Animal id={p.animal} size={layout.portrait} />
               {pos >= 0 && p.alive && <span className="seat-order">{pos + 1}</span>}
               {p.alive && votedIds?.includes(p.id) && (
                 <span className="seat-voted" title="A voté">
@@ -97,7 +258,7 @@ export function Camp({ players, activeId, meId, selectedId, pickable, onPick, ta
           </>
         );
         return (
-          <div className="seat-slot" key={p.id} style={{ ['--x' as string]: `${x}%`, ['--y' as string]: `${y}%` }}>
+          <div className="seat-slot" key={p.id} style={{ left: x, top: y }}>
             {clickable ? (
               <button type="button" className={cls} onClick={() => onPick?.(p.id)}>
                 {inner}
@@ -154,14 +315,14 @@ export function AnnouncementBanner({ a, players }: { a: Announcement | null; pla
           <div>
             <strong>{name(a.eliminatedId)}</strong> est éliminé·e par le vote.
             <small>
-              C’était {role(a.eliminatedId) === 'impostor' ? 'un imposteur' : 'un civil'}.
+              C’était <span className={`rolechip ${role(a.eliminatedId)}`}>{role(a.eliminatedId) === 'impostor' ? 'un imposteur' : 'un civil'}</span>.
             </small>
           </div>
         </>
       )}
-      {a.outcome === 'tie' && <div>Égalité persistante : personne n’est éliminé par le vote.</div>}
+      {a.outcome === 'tie' && <div>Égalité en tête : personne n’est éliminé par le vote.</div>}
       {a.outcome === 'blank' && <div>Le vote blanc arrive en tête : personne n’est éliminé.</div>}
-      {a.outcome === 'none' && <div>Aucun vote exprimé : personne n’est éliminé.</div>}
+      {a.outcome === 'none' && <div>Aucun vote contre un joueur : personne n’est éliminé.</div>}
       {tallyEntries.length > 0 && (
         <small className="tally">
           {tallyEntries.map(([id, n]) => `${name(id)} : ${n}`).join(' · ')}
