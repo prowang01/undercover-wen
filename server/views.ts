@@ -57,10 +57,7 @@ export function viewFor(g: Game, who: Identity, now: number): ClientState {
   if (who.kind === 'player') {
     const me = g.player(who.id);
     if (me) {
-      const teammates =
-        me.role === 'impostor'
-          ? g.players.filter((p) => p.role === 'impostor' && p.id !== me.id).map((p) => p.id)
-          : [];
+      const teammates = me.role === 'impostor' ? g.players.filter((p) => p.role === 'impostor' && p.id !== me.id).map((p) => p.id) : [];
       const teamPicks: Record<string, string | null> = {};
       const victimView =
         me.role === 'impostor' && me.alive && g.phase === 'victim'
@@ -101,9 +98,7 @@ export function viewFor(g: Game, who: Identity, now: number): ClientState {
       reusableWords: g.reusableWords(),
       victimPicks: g.phase === 'victim' ? picks : {},
       victim:
-        g.phase === 'victim'
-          ? { tally: g.victimTally(), total: g.aliveImpostors().length, unanimous: g.unanimousTarget() }
-          : undefined,
+        g.phase === 'victim' ? { tally: g.victimTally(), total: g.aliveImpostors().length, unanimous: g.unanimousTarget() } : undefined,
     };
   }
 

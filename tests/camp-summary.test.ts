@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { campSummary } from '../src/ui';
+import { campSummary } from '../src/camp';
 import { Game } from '../server/game';
 import { viewFor } from '../server/views';
 import { ANIMAL_IDS } from '../shared/animals';
@@ -25,7 +25,12 @@ describe('compteur du camp', () => {
     g.players[3].connected = false; // éliminé déconnecté
     expect(text(g)).toBe('3 en jeu · 2 éliminés');
     const pub = viewFor(g, { kind: 'host' }, 0).players;
-    expect(pub.map((p) => [p.alive, p.connected]).slice(0, 4)).toEqual([[true, true], [true, false], [false, true], [false, false]]);
+    expect(pub.map((p) => [p.alive, p.connected]).slice(0, 4)).toEqual([
+      [true, true],
+      [true, false],
+      [false, true],
+      [false, false],
+    ]);
   });
   it('ne compte que les participants (ni organisateur, ni visiteurs) et se remet à zéro avec une nouvelle partie', () => {
     const g = game(4);

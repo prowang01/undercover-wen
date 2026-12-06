@@ -1,33 +1,129 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer, type AddressInfo } from 'node:net';
 import { io, type Socket } from 'socket.io-client';
 import type { ClientState } from '../shared/types';
 
-const PORT = 3917;
-const URL = `http://localhost:${PORT}`;
-let server: ChildProcess;
+// Harnais des tests par sockets.
+// - Le serveur écoute sur un port libre choisi à chaque exécution (pas de port fixe qui collisionne
+//   avec un serveur resté en vie ou un autre processus).
+// - Chaque attente est un état observable (événement `state`) avec un délai explicite et un message
+//   qui dit ce qui était attendu ; chaque acquittement a lui aussi un délai.
+// - Tous les sockets ouverts sont fermés après chaque test, même en cas d'échec.
+// Attention : un serveur diffuse à chaque client son propre `state`. Attendre l'état de l'hôte ne
+// prouve PAS que les joueurs ont déjà reçu le leur : attendre chaque client dont on lit l'état.
 
-interface Client { s: Socket; state?: ClientState; token?: string }
-const emit = <T>(s: Socket, ev: string, p: unknown) => new Promise<T>((r) => s.emit(ev, p, r));
-const until = async (c: Client, f: (s: ClientState) => boolean) => {
-  for (let i = 0; i < 100; i++) { if (c.state && f(c.state)) return c.state; await new Promise((r) => setTimeout(r, 30)); }
-  throw new Error('timeout ' + JSON.stringify(c.state?.phase));
+const ACK_TIMEOUT_MS = 5000;
+const STATE_TIMEOUT_MS = 5000;
+let URL = '';
+let server: ChildProcess | undefined;
+const clients: Client[] = [];
+
+interface Client {
+  s: Socket;
+  state?: ClientState;
+  token?: string;
+}
+
+const emit = <T>(s: Socket, ev: string, p: unknown) =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Pas d'acquittement pour « ${ev} » après ${ACK_TIMEOUT_MS} ms`)), ACK_TIMEOUT_MS);
+    s.emit(ev, p, (r: T) => {
+      clearTimeout(timer);
+      resolve(r);
+    });
+  });
+
+/** Attend que l'état de CE client satisfasse `f` (événement `state`, pas de sondage). */
+const until = (c: Client, f: (s: ClientState) => boolean) =>
+  new Promise<ClientState>((resolve, reject) => {
+    if (c.state && f(c.state)) return resolve(c.state);
+    const check = (st: ClientState) => {
+      if (f(st)) {
+        clearTimeout(timer);
+        c.s.off('state', check);
+        resolve(st);
+      }
+    };
+    const timer = setTimeout(() => {
+      c.s.off('state', check);
+      reject(
+        new Error(`Délai dépassé (${STATE_TIMEOUT_MS} ms) pour « ${f.toString()} » ; dernier état : phase=${c.state?.phase ?? 'aucun'}`),
+      );
+    }, STATE_TIMEOUT_MS);
+    c.s.on('state', check); // enregistré après celui de connect() : c.state est déjà à jour
+  });
+/** Idem pour plusieurs clients : à utiliser avant de lire l'état des joueurs. */
+const untilAll = (cs: Client[], f: (s: ClientState) => boolean) => Promise.all(cs.map((c) => until(c, f)));
+
+const act = (c: Client, m: Record<string, unknown>) => emit<{ ok: boolean }>(c.s, 'act', m);
+/** Fait avancer les indices jusqu'à la phase suivante, en attendant la réponse du serveur à chaque pas. */
+const finishClues = async (host: Client) => {
+  while (host.state!.phase === 'clues') {
+    const idx = host.state!.currentIdx;
+    await act(host, { type: 'nextPlayer' });
+    await until(host, (s) => s.phase !== 'clues' || s.currentIdx !== idx);
+  }
 };
+/** Laisse passer un délai pour vérifier qu'il ne se passe RIEN (assertion négative : seul cas où l'on dort). */
+const quiet = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 const connect = (): Client => {
-  const c: Client = { s: io(URL, { forceNew: true, transports: ['websocket'] }) };
+  const c: Client = { s: io(URL, { forceNew: true, transports: ['websocket'], timeout: 5000 }) };
   c.s.on('state', (st: ClientState) => (c.state = st));
+  clients.push(c);
   return c;
 };
 
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+
 beforeAll(async () => {
-  server = spawn(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'server/index.ts'], { env: { ...process.env, PORT: String(PORT), UW_DISCOVERY_MS: '400', UW_SHUFFLE_MS: '300', UW_TURN_MS: '1500' } });
+  const port = await freePort();
+  URL = `http://localhost:${port}`;
+  // `node --import tsx` (et non le binaire tsx) : un seul processus, donc `kill()` l'arrête vraiment.
+  const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
+    env: { ...process.env, PORT: String(port), UW_DISCOVERY_MS: '400', UW_SHUFFLE_MS: '300', UW_TURN_MS: '1500' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server = child;
+  let output = '';
+  child.stdout!.on('data', (d) => (output += d));
+  child.stderr!.on('data', (d) => (output += d));
+  let exited: number | null | undefined;
+  child.once('exit', (code) => (exited = code));
   for (let i = 0; i < 150; i++) {
-    try { if ((await fetch(`${URL}/healthz`)).ok) return; } catch { /* attente */ }
+    if (exited !== undefined)
+      throw new Error(`Le serveur de test s'est arrêté (code ${exited}) :
+${output}`);
+    try {
+      if ((await fetch(`${URL}/healthz`)).ok) return;
+    } catch {
+      /* pas encore à l'écoute */
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error('serveur non démarré');
+  throw new Error(`Serveur de test non démarré après 15 s :
+${output}`);
+}, 20000);
+
+afterEach(() => {
+  for (const c of clients.splice(0)) c.s.disconnect();
 });
-afterAll(() => server.kill());
+
+afterAll(async () => {
+  if (!server || server.exitCode !== null) return;
+  const done = new Promise((r) => server!.once('exit', r));
+  server.kill();
+  await done;
+});
 
 describe('multijoueur de bout en bout', () => {
   it('2 sessions, partie jusqu’à la victoire, reprise après déconnexion, confidentialité', async () => {
@@ -60,6 +156,7 @@ describe('multijoueur de bout en bout', () => {
     for (const c of players) expect(c.state!.me!.role).toBeNull(); // rien ne fuite pendant le mélange
     await until(host, (s) => s.phase === 'discovery');
     await until(host, (s) => s.phase === 'clues'); // passage automatique à l'échéance serveur
+    await untilAll(players, (s) => s.phase === 'clues'); // les joueurs reçoivent leur état à part
 
     // confidentialité sur le fil
     const roles = host.state!.host!.roles;
@@ -93,10 +190,7 @@ describe('multijoueur de bout en bout', () => {
     // historique public : texte brut, visible de tous, sans rôle ni mot
     expect(notSpeaker.state!.clueLog[0].entries[0].clue).toBe('<b>soleil</b>');
     expect(JSON.stringify(notSpeaker.state!.clueLog)).not.toMatch(/MOTCIVIL|MOTIMPO|impostor/);
-    while (host.state!.phase === 'clues') {
-      await emit(host.s, 'act', { type: 'nextPlayer' });
-      await new Promise((r) => setTimeout(r, 40));
-    }
+    await finishClues(host);
     await until(host, (s) => s.phase === 'victim');
     const imps = players.filter((c) => c.state!.me!.role === 'impostor');
     const civ = players.find((c) => c.state!.me!.role === 'civil')!;
@@ -115,6 +209,7 @@ describe('multijoueur de bout en bout', () => {
     await until(host, (s) => s.phase === 'debrief');
     await emit(host.s, 'act', { type: 'skipDebrief' });
     await until(host, (s) => s.phase === 'vote');
+    await untilAll(players, (s) => s.phase === 'vote');
     const survivors = players.filter((c) => c.state!.me!.alive);
     // le vote d'un mort est refusé
     expect((await emit<{ ok: boolean }>(civ.s, 'act', { type: 'vote', targetId: survivors[0].state!.me!.id })).ok).toBe(false);
@@ -142,7 +237,9 @@ describe('parcours avant lancement', () => {
 
     // code saisi en minuscules avec espaces
     const joiner = connect();
-    const chk = await emit<{ ok: boolean; code: string; status: string }>(joiner.s, 'room:check', { code: `  ${created.code.toLowerCase()} ` });
+    const chk = await emit<{ ok: boolean; code: string; status: string }>(joiner.s, 'room:check', {
+      code: `  ${created.code.toLowerCase()} `,
+    });
     expect(chk).toMatchObject({ ok: true, code: created.code, status: 'open' });
     expect((await emit<{ ok: boolean }>(joiner.s, 'room:check', { code: 'ZZZZZ' })).ok).toBe(false);
 
@@ -151,7 +248,9 @@ describe('parcours avant lancement', () => {
       const c = connect();
       await emit(c.s, 'session:resume', { code: ` ${created.code.toLowerCase()}` });
       const r = await emit<{ ok: boolean; token: string }>(c.s, 'player:join', { name: `J${i}`, animal: ANIMAL[i] });
-      expect(r.ok).toBe(true); c.token = r.token; joined.push(c);
+      expect(r.ok).toBe(true);
+      c.token = r.token;
+      joined.push(c);
     }
     await until(host, (s) => s.players.length === 3);
     expect((await emit<{ status: string }>(joiner.s, 'room:check', { code: created.code })).status).toBe('open');
@@ -215,7 +314,7 @@ describe('enchaîner deux parties dans le même salon', () => {
     expect((await emit<{ ok: boolean }>(host.s, 'act', { type: 'newGame' })).ok).toBe(false); // pas terminée
     expect((await emit<{ ok: boolean }>(host.s, 'act', { type: 'endGame', winner: 'impostor' })).ok).toBe(false); // plus de fin manuelle
     // victoire réelle : l'attaque (3 civils → 2 / 1 imposteur) puis le vote élimine l'imposteur
-    while (host.state!.phase === 'clues') await emit(host.s, 'act', { type: 'nextPlayer' });
+    await finishClues(host);
     await until(host, (s) => s.phase === 'victim');
     const impC = ps.find((c) => c.state!.me!.role === 'impostor')!;
     const victimC = ps.find((c) => c.state!.me!.role === 'civil')!;
@@ -282,7 +381,7 @@ describe('limite de temps par tour (serveur)', () => {
     expect(st.deadline!).toBeGreaterThan(first);
     // remise à zéro : l'ancien chrono ne fait plus rien
     expect((await emit<{ ok: boolean }>(host.s, 'act', { type: 'restartGame' })).ok).toBe(true);
-    await new Promise((r) => setTimeout(r, 1800));
+    await quiet(1800); // plus aucun chrono ne doit agir : on laisse passer > 1 délai de tour (1500 ms)
     expect(host.state!.phase).toBe('lobby');
     expect(host.state!.clueLog).toEqual([]);
     [host, back, ...ps].forEach((c) => c.s.disconnect());
@@ -301,13 +400,12 @@ describe('débrief et vote uniquement, interruption (sockets)', () => {
       c.token = (await emit<{ token: string }>(c.s, 'player:join', { name: `D${i}`, animal: ANIMAL[i] })).token;
       ps.push(c);
     }
-    const act = (c: Client, m: Record<string, unknown>) => emit<{ ok: boolean }>(c.s, 'act', m);
     await act(host, { type: 'start' });
     await act(host, { type: 'setWords', civil: 'A', impostor: 'B' });
     await until(host, (s) => s.phase === 'clues');
     // pas de débrief-vote pendant une phase active
     expect((await act(host, { type: 'startDebrief' })).ok).toBe(false);
-    while (host.state!.phase === 'clues') { await act(host, { type: 'nextPlayer' }); await new Promise((r) => setTimeout(r, 30)); }
+    await finishClues(host);
     await until(host, (s) => s.phase === 'victim');
     const imp = ps.find((c) => c.state!.me!.role === 'impostor')!;
     const civ = ps.find((c) => c.state!.me!.role === 'civil')!;
@@ -356,7 +454,7 @@ describe('débrief et vote uniquement, interruption (sockets)', () => {
     expect(lobby.maxPlayers).toBe(4);
     expect(lobby.host!.roles).toEqual({}); // aucun rôle redistribué
     expect(lobby.clueLog).toEqual([]);
-    await new Promise((r) => setTimeout(r, 500));
+    await quiet(500); // pas de relance automatique
     expect(host.state!.phase).toBe('lobby'); // pas de relance automatique
     expect((await act(host, { type: 'setSettings', maxPlayers: 5, impostors: 1 })).ok).toBe(true);
     expect((await act(host, { type: 'start' })).ok).toBe(true);
@@ -377,13 +475,12 @@ describe('garder les mêmes mots (sockets)', () => {
       c.token = (await emit<{ token: string }>(c.s, 'player:join', { name: `K${i}`, animal: ANIMAL[i] })).token;
       ps.push(c);
     }
-    const act = (c: Client, m: Record<string, unknown>) => emit<{ ok: boolean }>(c.s, 'act', m);
     await act(host, { type: 'start' });
     await until(host, (s) => s.phase === 'words');
     expect((await act(host, { type: 'keepWords' })).ok).toBe(false); // première manche : saisie obligatoire
     await act(host, { type: 'setWords', civil: 'SOLEIL', impostor: 'LUNE' });
     await until(host, (s) => s.phase === 'clues');
-    while (host.state!.phase === 'clues') { await act(host, { type: 'nextPlayer' }); await new Promise((r) => setTimeout(r, 30)); }
+    await finishClues(host);
     await until(host, (s) => s.phase === 'victim');
     const imp = ps.find((c) => c.state!.me!.role === 'impostor')!;
     const civ = ps.find((c) => c.state!.me!.role === 'civil')!;
@@ -406,6 +503,7 @@ describe('garder les mêmes mots (sockets)', () => {
     expect((await act(host, { type: 'keepWords', round: 2 })).ok).toBe(true);
     expect((await act(host, { type: 'keepWords', round: 2 })).ok).toBe(false); // double lancement
     const d = await until(host, (s) => s.phase === 'clues'); // pas de découverte
+    await untilAll(ps, (s) => s.phase === 'clues' && s.round === 2); // chaque joueur reçoit son propre état
     expect(d.round).toBe(2);
     expect(d.deadline).not.toBeNull();
     expect(d.host!.currentWords).toEqual({ civil: 'SOLEIL', impostor: 'LUNE' });
@@ -431,7 +529,7 @@ describe('présence (sockets)', () => {
     await emit(second.s, 'session:resume', { code: created.code, playerToken: tok });
     await until(second, (s) => s.viewer === 'player');
     a.s.disconnect();
-    await new Promise((r) => setTimeout(r, 300));
+    await quiet(300); // l'autre onglet est actif : rien ne doit changer
     expect(host.state!.players.find((p) => p.id === id)!.connected).toBe(true); // l'autre onglet est actif
     second.s.disconnect();
     await until(host, (s) => s.players.find((p) => p.id === id)!.connected === false);

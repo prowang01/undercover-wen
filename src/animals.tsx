@@ -94,7 +94,12 @@ export function Animal({ id, size = 72, className = '', eliminated = false, conn
   if (failed === id) {
     // Image manquante : pastille neutre avec l’initiale, sans couleur de rôle.
     return (
-      <span className={`${cls} portrait-missing`} style={{ width: size, height: size, fontSize: size * 0.45 }} role="img" aria-label={label}>
+      <span
+        className={`${cls} portrait-missing`}
+        style={{ width: size, height: size, fontSize: size * 0.45 }}
+        role="img"
+        aria-label={label}
+      >
         {name.charAt(0)}
         {overlays}
       </span>

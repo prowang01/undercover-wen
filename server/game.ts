@@ -1,6 +1,14 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { ANIMAL_IDS, MAX_PLAYERS } from '../shared/animals';
-import { MAX_CLUE_LENGTH, type ActionResult, type Announcement, type ClueSkip, type Phase, type Role, type RoundClues } from '../shared/types';
+import {
+  MAX_CLUE_LENGTH,
+  type ActionResult,
+  type Announcement,
+  type ClueSkip,
+  type Phase,
+  type Role,
+  type RoundClues,
+} from '../shared/types';
 
 export const DEBRIEF_MS = 180_000;
 export const DEBRIEF_EXTEND_MS = 60_000;
@@ -47,10 +55,12 @@ export function makeToken(): string {
   return randomBytes(18).toString('base64url');
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: on neutralise volontairement les caractères de contrôle
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+
 export function cleanText(s: unknown, max: number): string {
   if (typeof s !== 'string') return '';
-  // eslint-disable-next-line no-control-regex
-  return s.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  return s.replace(CONTROL_CHARS, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
 /** Majorité relative : renvoie les ids en tête (vide si aucun suffrage). */
@@ -143,8 +153,7 @@ export class Game {
     if (this.players.length >= this.maxPlayers) return fail('Ce salon est complet.');
     if (!ANIMAL_IDS.includes(animal)) return fail('Animal inconnu.');
     if (this.players.some((p) => p.animal === animal)) return fail('Cet animal est déjà pris.');
-    if (this.players.some((p) => p.name.toLowerCase() === name.toLowerCase()))
-      return fail('Ce pseudo est déjà utilisé.');
+    if (this.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) return fail('Ce pseudo est déjà utilisé.');
     const player: Player = {
       id: randomBytes(6).toString('hex'),
       token: makeToken(),
@@ -190,12 +199,13 @@ export class Game {
     if (this.phase !== 'lobby') return fail('Réglages possibles uniquement avant le lancement.');
     if (!Number.isInteger(maxPlayers) || maxPlayers < MIN_PLAYERS || maxPlayers > MAX_PLAYERS)
       return fail(`Le nombre maximal de joueurs doit être entre ${MIN_PLAYERS} et ${MAX_PLAYERS}.`);
-    if (maxPlayers < this.players.length)
-      return fail(`Capacité inférieure au nombre d’inscrits (${this.players.length}).`);
+    if (maxPlayers < this.players.length) return fail(`Capacité inférieure au nombre d’inscrits (${this.players.length}).`);
     if (!Number.isInteger(impostors) || impostors < 1) return fail('Au moins 1 imposteur.');
     const k = Game.maxImpostorsFor(maxPlayers);
     if (impostors > k)
-      return fail(`Pour ${maxPlayers} joueurs maximum, il faut au plus ${k} imposteur${k > 1 ? 's' : ''} (plus de civils que d’imposteurs).`);
+      return fail(
+        `Pour ${maxPlayers} joueurs maximum, il faut au plus ${k} imposteur${k > 1 ? 's' : ''} (plus de civils que d’imposteurs).`,
+      );
     this.maxPlayers = maxPlayers;
     this.impostorCount = impostors;
     return ok;
@@ -303,7 +313,13 @@ export class Game {
     const pool = candidates.filter((id) => count(id) === min);
     const first = pool[this.rng(pool.length)];
     this.firstCounts.set(first, count(first) + 1);
-    this.order = [first, ...shuffle(ids.filter((id) => id !== first), this.rng)];
+    this.order = [
+      first,
+      ...shuffle(
+        ids.filter((id) => id !== first),
+        this.rng,
+      ),
+    ];
     this.currentIdx = 0;
     this.lastFirst = first;
     this.clueLog.push({
@@ -371,7 +387,7 @@ export class Game {
     if (!Number.isInteger(expectedIdx) || expectedIdx !== this.currentIdx || this.currentIdx >= this.order.length)
       return fail('Ce tour est déjà terminé.');
     const p = this.player(playerId);
-    if (!p || !p.alive || this.order[this.currentIdx] !== playerId) return fail('Ce n’est pas ton tour.');
+    if (!p?.alive || this.order[this.currentIdx] !== playerId) return fail('Ce n’est pas ton tour.');
     if (this.deadline !== null && this.now() >= this.deadline) return fail('Le temps est écoulé pour ce tour.');
     if (typeof textRaw !== 'string') return fail('Indice invalide.');
     const text = cleanText(textRaw, 10_000);
@@ -386,10 +402,10 @@ export class Game {
     if (this.phase !== 'victim') return fail('Pas en phase de choix de victime.');
     if (this.deadline !== null && this.now() >= this.deadline) return fail('Le temps est écoulé.');
     const p = this.player(playerId);
-    if (!p || !p.alive || p.role !== 'impostor') return fail('Action réservée aux imposteurs vivants.');
+    if (!p?.alive || p.role !== 'impostor') return fail('Action réservée aux imposteurs vivants.');
     if (targetId !== null) {
       const t = this.player(targetId);
-      if (!t || !t.alive || t.role !== 'civil') return fail('Cible invalide : un civil vivant est requis.');
+      if (!t?.alive || t.role !== 'civil') return fail('Cible invalide : un civil vivant est requis.');
     }
     this.victimPicks.set(playerId, targetId);
     return ok;
@@ -418,7 +434,7 @@ export class Game {
     if (this.phase !== 'victim') return fail('Pas en phase de choix de victime.');
     if (this.deadline !== null && this.now() >= this.deadline) return fail('Le temps est écoulé.');
     const p = this.player(playerId);
-    if (!p || !p.alive || p.role !== 'impostor') return fail('Action réservée aux imposteurs vivants.');
+    if (!p?.alive || p.role !== 'impostor') return fail('Action réservée aux imposteurs vivants.');
     const target = this.unanimousTarget();
     if (!target) return fail('Aucune cible ne fait l’unanimité.');
     this.eliminateVictim(target);
@@ -470,14 +486,13 @@ export class Game {
   vote(playerId: string, targetId: string | null): ActionResult {
     if (this.phase !== 'vote') return fail('Pas en phase de vote.');
     const p = this.player(playerId);
-    if (!p || !p.alive) return fail('Seuls les survivants votent.');
+    if (!p?.alive) return fail('Seuls les survivants votent.');
     if (this.deadline !== null && this.now() > this.deadline) return fail('Le vote est terminé.');
     if (targetId !== null) {
       const t = this.player(targetId);
-      if (!t || !t.alive) return fail('Candidat invalide.');
+      if (!t?.alive) return fail('Candidat invalide.');
       if (t.id === p.id) return fail('Tu ne peux pas voter pour toi-même.');
-      if (this.candidates && !this.candidates.includes(t.id))
-        return fail('Candidat hors second tour.');
+      if (this.candidates && !this.candidates.includes(t.id)) return fail('Candidat hors second tour.');
     }
     if (this.votes.has(playerId)) return fail('Ton vote est déjà confirmé.');
     this.votes.set(playerId, targetId); // null = vote blanc explicite ; verrouillé ensuite
