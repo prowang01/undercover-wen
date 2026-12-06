@@ -31,6 +31,8 @@ export interface ClueEntry {
 }
 export interface RoundClues {
   round: number;
+  /** Manche « Débrief et vote uniquement » : aucun passage prévu. */
+  debriefOnly: boolean;
   /** Dans l'ordre de passage prévu. */
   entries: ClueEntry[];
 }
@@ -85,7 +87,12 @@ export interface ClientState {
   votedIds: string[];
   announcement: Announcement | null;
   winner: Role | null;
-  endReason: 'victory' | null;
+  /** 'victory' : un camp a gagné ; 'interrupted' : fin décidée par l'organisateur (aucun gagnant). */
+  endReason: 'victory' | 'interrupted' | null;
+  /** La manche en cours est un « Débrief et vote uniquement ». */
+  debriefOnly: boolean;
+  /** L'organisateur peut lancer un débrief et vote sans manche normale (entre deux manches, partie non finie). */
+  canDebriefOnly: boolean;
 
   me?: {
     id: string;

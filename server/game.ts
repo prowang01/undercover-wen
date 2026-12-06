@@ -96,7 +96,11 @@ export class Game {
 
   announcement: Announcement | null = null;
   winner: Role | null = null;
-  endReason: 'victory' | null = null;
+  endReason: 'victory' | 'interrupted' | null = null;
+  /** Manche en cours sans indices ni victime : débrief puis vote. */
+  debriefOnly = false;
+  /** Mots de la manche qui vient de se terminer (réutilisés par un débrief et vote). */
+  private lastWords: { civil: string; impostor: string } | null = null;
 
   constructor(
     code: string,
@@ -241,6 +245,7 @@ export class Game {
     this.history.push({ round: this.round, civil, impostor });
     for (const p of this.players) p.word = p.role === 'civil' ? civil : impostor;
     this.announcement = null;
+    this.debriefOnly = false;
     this.victimPicks.clear();
     this.votes.clear();
     this.candidates = null;
@@ -276,6 +281,7 @@ export class Game {
     this.lastFirst = first;
     this.clueLog.push({
       round: this.round,
+      debriefOnly: false,
       entries: this.order.map((id) => {
         const p = this.player(id)!;
         return { playerId: id, name: p.name, animal: p.animal, clue: null, skip: null };
@@ -489,6 +495,8 @@ export class Game {
     if (!this.checkVictory()) {
       this.round++;
       this.phase = 'words';
+      this.debriefOnly = false;
+      this.lastWords = this.currentWords;
       this.currentWords = null;
       for (const p of this.players) p.word = null; // les mots changent à chaque round, les rôles non
       this.order = [];
@@ -512,20 +520,65 @@ export class Game {
   private checkVictory(): boolean {
     const w = this.evaluateVictory();
     if (!w) return false;
-    this.finish(w);
+    this.finish(w, 'victory');
     return true;
   }
 
   /** Fin de partie : le serveur seul désigne le gagnant ; plus aucune action de jeu ni chrono. */
-  private finish(winner: Role) {
+  private finish(winner: Role | null, reason: 'victory' | 'interrupted') {
     this.phase = 'ended';
     this.winner = winner;
-    this.endReason = 'victory';
+    this.endReason = reason;
+    this.debriefOnly = false;
     this.deadline = null;
     this.order = [];
     this.victimPicks.clear();
     this.votes.clear();
     this.candidates = null;
+  }
+
+  // ───────── interruption par l'organisateur ─────────
+  /**
+   * Fin immédiate, sans gagnant : aucun vote dépouillé, aucune élimination ajoutée, chronos invalidés
+   * (deadline nulle). `expectedGame` rattache la requête à une partie précise : une ancienne requête
+   * ne touche jamais une partie suivante.
+   */
+  interrupt(expectedGame?: number): ActionResult {
+    if (expectedGame !== undefined && expectedGame !== this.gameIndex) return fail('Cette partie n’est plus en cours.');
+    if (this.phase === 'lobby' || this.phase === 'ended') return fail('Aucune partie en cours à terminer.');
+    this.finish(null, 'interrupted');
+    return ok;
+  }
+
+  // ───────── manche « débrief et vote uniquement » ─────────
+  /** Entre deux manches d'une partie commencée et non terminée (jamais pendant une phase active). */
+  canDebriefOnly(): boolean {
+    return this.phase === 'words' && this.rolesRevealed && this.lastWords !== null && this.evaluateVictory() === null;
+  }
+
+  /**
+   * Nouvelle manche sans découverte, indices ni victime : mêmes rôles, mots et éliminations,
+   * entrée directe dans le débrief. Le numéro de manche a déjà avancé à la fin du vote précédent.
+   * `expectedRound` écarte une commande périmée ; la garde de phase empêche tout double lancement.
+   */
+  startDebriefRound(expectedRound?: number): ActionResult {
+    if (expectedRound !== undefined && expectedRound !== this.round) return fail('Cette manche n’est plus d’actualité.');
+    if (!this.canDebriefOnly()) return fail('Impossible de lancer un débrief et vote maintenant.');
+    const w = this.lastWords!;
+    this.currentWords = w;
+    for (const p of this.players) p.word = p.role === 'civil' ? w.civil : w.impostor;
+    this.announcement = null;
+    this.victimPicks.clear();
+    this.votes.clear();
+    this.candidates = null;
+    this.voteStage = 1;
+    this.order = [];
+    this.currentIdx = 0;
+    this.debriefOnly = true;
+    this.clueLog.push({ round: this.round, debriefOnly: true, entries: [] });
+    this.phase = 'debrief';
+    this.deadline = this.now() + DEBRIEF_MS;
+    return ok;
   }
 
   // ───────── remise à zéro ─────────
@@ -567,6 +620,8 @@ export class Game {
     this.announcement = null;
     this.winner = null;
     this.endReason = null;
+    this.debriefOnly = false;
+    this.lastWords = null;
     this.rolesRevealed = false;
     this.gameIndex++;
   }

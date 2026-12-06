@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ActionResult, ClientState } from '../shared/types';
 import { Animal } from './animals';
-import { AnnouncementBanner, Camp, ClueHistory, Countdown, CopyButton, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+import { AnnouncementBanner, Camp, ClueHistory, Countdown, DebriefOnlyNote, CopyButton, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
 import { EndPanel } from './PlayerView';
 import { Lobby } from './Lobby';
 
@@ -18,6 +18,9 @@ export function HostView({ state, now, act, adminLink }: Props) {
   const [civil, setCivil] = useState('');
   const [impostor, setImpostor] = useState('');
   const [confirmRestart, setConfirmRestart] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [normalFor, setNormalFor] = useState(0); // manche pour laquelle « Manche normale » a été choisie
+  const [pending, setPending] = useState(false);
   const byId = (id: string) => state.players.find((p) => p.id === id);
   const activeId = state.phase === 'clues' ? state.order[state.currentIdx] : null;
 
@@ -56,6 +59,28 @@ export function HostView({ state, now, act, adminLink }: Props) {
         <CopyButton text={adminLink} label="Copier mon lien admin" />
         {state.phase !== 'lobby' && state.phase !== 'ended' && (
           <div className="restart">
+            {!confirmStop ? (
+              <button className="btn btn-ghost" onClick={() => setConfirmStop(true)}>Terminer la partie</button>
+            ) : (
+              <>
+                <p className="error">Terminer cette partie ? Aucun gagnant ne sera désigné.</p>
+                <div className="btn-row">
+                  <button className="btn btn-ghost" onClick={() => setConfirmStop(false)}>Annuler</button>
+                  <button
+                    className="btn btn-primary"
+                    disabled={pending}
+                    onClick={async () => {
+                      setPending(true);
+                      await run('interrupt', { gameIndex: state.gameIndex });
+                      setPending(false);
+                      setConfirmStop(false);
+                    }}
+                  >
+                    Terminer la partie
+                  </button>
+                </div>
+              </>
+            )}
             {!confirmRestart ? (
               <button className="btn btn-ghost" onClick={() => setConfirmRestart(true)}>Recommencer la partie…</button>
             ) : (
@@ -95,7 +120,30 @@ export function HostView({ state, now, act, adminLink }: Props) {
         <section className="panel controls">
           <AnnouncementBanner a={state.announcement} players={state.players} />
 
-          {state.phase === 'words' && (
+          {(state.phase === 'debrief' || state.phase === 'vote') && <DebriefOnlyNote state={state} />}
+
+          {state.phase === 'words' && state.canDebriefOnly && normalFor !== state.round && (
+            <>
+              <h3>Manche {state.round}</h3>
+              <div className="btn-row">
+                <button className="btn btn-primary big" onClick={() => setNormalFor(state.round)}>Manche normale</button>
+                <button
+                  className="btn big"
+                  disabled={pending}
+                  onClick={async () => {
+                    setPending(true);
+                    await run('startDebrief', { round: state.round });
+                    setPending(false);
+                  }}
+                >
+                  Débrief et vote uniquement
+                </button>
+              </div>
+              <p className="muted">« Débrief et vote uniquement » : mêmes rôles et mêmes mots, sans carte, indices ni choix des imposteurs.</p>
+            </>
+          )}
+
+          {state.phase === 'words' && !(state.canDebriefOnly && normalFor !== state.round) && (
             <>
               <h3>Round {state.round} : nouveaux mots</h3>
               <p className="muted">

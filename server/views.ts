@@ -44,6 +44,8 @@ export function viewFor(g: Game, who: Identity, now: number): ClientState {
     announcement: g.announcement,
     winner: g.winner,
     endReason: g.endReason,
+    debriefOnly: g.debriefOnly,
+    canDebriefOnly: g.canDebriefOnly(),
   };
 
   if (ended) {

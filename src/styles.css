@@ -352,3 +352,4 @@ td img, td svg { vertical-align: middle; display: inline-block; }
   .clue-list li { grid-template-columns: 22px 28px minmax(0, 1fr); }
   .clue-list li .clue-text { grid-column: 2 / -1; }
 }
+.winner.interrupted { color: var(--ivory); }

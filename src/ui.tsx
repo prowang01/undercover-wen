@@ -470,9 +470,12 @@ export function ClueHistory({ state }: { state: ClientState }) {
         return (
           <details key={`${r.round}-${i}`} open={current} className="clue-round">
             <summary>
-              Manche {r.round}
+              Manche {r.round}{r.debriefOnly ? ' — débrief et vote' : ''}
               {current && state.phase !== 'words' ? ' · en cours' : ''}
             </summary>
+            {r.debriefOnly ? (
+              <p className="muted">Débrief et vote uniquement — aucun indice prévu</p>
+            ) : (
             <ol className="clue-list">
               {r.entries.map((e, n) => {
                 const active = current && live && n === state.currentIdx;
@@ -490,9 +493,16 @@ export function ClueHistory({ state }: { state: ClientState }) {
                 );
               })}
             </ol>
+            )}
           </details>
         );
       })}
     </section>
   );
+}
+
+/** Rappel visible pendant le débrief et le vote d'une manche sans indices. */
+export function DebriefOnlyNote({ state }: { state: ClientState }) {
+  if (!state.debriefOnly) return null;
+  return <p className="callout" role="status">Manche {state.round} — Débrief et vote uniquement</p>;
 }

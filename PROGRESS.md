@@ -34,6 +34,10 @@
 - Tests : 81 (dont 17 nouveaux cas de tour : permissions, validation, doubles envois, concurrence envoi/expiration/passage manuel, reconnexion, ancien chrono après remise à zéro, historique) avec horloge simulée ; e2e avec `UW_TURN_MS=1500`.
 - Non fait (hors lot) : interruption de partie, manches « débrief et vote », réutilisation des mots, refonte des indicateurs de connexion/élimination. Vérification navigateur (PC/mobile) non réalisée dans cette session : aucun outil navigateur disponible.
 
+## Itération « lot 2 : interruption et débrief-vote »
+- « Terminer la partie » (confirmation, fin `interrupted` sans gagnant, gardée par `gameIndex`) ; manche « Débrief et vote uniquement » entre deux manches (mêmes rôles/mots/éliminations, entrée directe en débrief, vote et victoire existants, historique « aucun indice prévu »).
+- Tests : 101 (dont interruption depuis chaque phase, invalidation des chronos, nouvelle partie, lancement unique, débrief→vote par expiration et commande, victoire sans vote additionnel) + 1 parcours sockets. Vérification navigateur non réalisée (aucun outil navigateur).
+
 ## Non fait / à faire
 - **Déploiement réel** : aucun accès hébergeur dans cet environnement (pas de CLI/identifiants). Étapes dans le README.
 - Test avec de vrais joueurs sur téléphones et réseaux variés (à faire avant la soirée).

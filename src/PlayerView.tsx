@@ -4,7 +4,7 @@ import { ANIMALS } from '../shared/animals';
 import { Animal } from './animals';
 import { Lobby } from './Lobby';
 import { removeToken, emitAck } from './socket';
-import { AnnouncementBanner, Camp, ClueForm, ClueHistory, Countdown, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+import { AnnouncementBanner, Camp, ClueForm, ClueHistory, Countdown, DebriefOnlyNote, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
 
 interface Props {
   state: ClientState;
@@ -182,6 +182,8 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
         {(state.phase === 'debrief' || state.phase === 'vote' || state.phase === 'words' || state.phase === 'clues') && (
           <AnnouncementBanner a={state.announcement} players={state.players} />
         )}
+
+        {(state.phase === 'debrief' || state.phase === 'vote') && <DebriefOnlyNote state={state} />}
 
         {state.phase === 'words' && (
           <p>
@@ -363,17 +365,31 @@ export function EndPanel({ state }: { state: ClientState }) {
   const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? 's' : ''}`;
   return (
     <div className="end">
-      <p className={`winner ${state.winner}`}>
-        {state.winner === 'civil' ? 'Les civils gagnent !' : 'Les imposteurs gagnent !'}
-      </p>
-      <p className="center" role="status">
-        {state.winner === 'civil'
-          ? 'Tous les imposteurs ont été éliminés.'
-          : 'Les imposteurs sont au moins aussi nombreux que les civils.'}
-        <small>
-          Survivants : {plural(imp, 'imposteur')} · {plural(civ, 'civil')}
-        </small>
-      </p>
+      {state.endReason === 'interrupted' ? (
+        <>
+          <p className="winner interrupted">Partie interrompue par l’organisateur</p>
+          <p className="center" role="status">
+            Aucun gagnant.
+            <small>
+              Survivants : {plural(imp, 'imposteur')} · {plural(civ, 'civil')}
+            </small>
+          </p>
+        </>
+      ) : (
+        <>
+          <p className={`winner ${state.winner}`}>
+            {state.winner === 'civil' ? 'Les civils gagnent !' : 'Les imposteurs gagnent !'}
+          </p>
+          <p className="center" role="status">
+            {state.winner === 'civil'
+              ? 'Tous les imposteurs ont été éliminés.'
+              : 'Les imposteurs sont au moins aussi nombreux que les civils.'}
+            <small>
+              Survivants : {plural(imp, 'imposteur')} · {plural(civ, 'civil')}
+            </small>
+          </p>
+        </>
+      )}
       <ul className="reveal">
         {state.players.map((p) => (
           <li key={p.id} className={roles[p.id]}>

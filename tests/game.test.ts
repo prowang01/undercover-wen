@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Game, VOTE_MS, DISCOVERY_MS, VICTIM_MS, SHUFFLE_MS } from '../server/game';
+import { Game, DEBRIEF_MS, VOTE_MS, DISCOVERY_MS, VICTIM_MS, SHUFFLE_MS } from '../server/game';
 import { viewFor } from '../server/views';
 import { ANIMAL_IDS } from '../shared/animals';
 
@@ -922,5 +922,224 @@ describe('carte privée des imposteurs', () => {
     g.tick();
     const imp = g.aliveImpostors()[0];
     expect(viewFor(g, { kind: 'player', id: imp.id }, 0).me!.teammates).toEqual([]);
+  });
+});
+
+describe('interruption de la partie par l’organisateur', () => {
+  const phases: [string, (g: Game) => void][] = [
+    ['mots', () => {}],
+    ['mélange', (g) => void g.setWords('A', 'B')],
+    ['indices', (g) => { g.setWords('A', 'B'); clues(g); }],
+    ['victime', (g) => { g.setWords('A', 'B'); clues(g); while (g.phase === 'clues') g.nextPlayer(); }],
+    ['débrief', (g) => { toVote(g); g.phase = 'debrief'; }],
+    ['vote', (g) => toVote(g)],
+  ];
+  for (const [name, go] of phases) {
+    it(`depuis « ${name} » : fin immédiate, sans gagnant, sans élimination ni dépouillement`, () => {
+      const { g, advance } = setup(7, 2);
+      go(g);
+      const aliveBefore = g.alive().map((p) => p.id);
+      if (g.phase === 'vote') g.vote(g.alive()[0].id, g.alive()[1].id);
+      const announcement = g.announcement;
+      expect(g.interrupt().ok).toBe(true);
+      expect(g.phase).toBe('ended');
+      expect(g.winner).toBeNull();
+      expect(g.endReason).toBe('interrupted');
+      expect(g.deadline).toBeNull();
+      expect(g.alive().map((p) => p.id)).toEqual(aliveBefore);
+      expect(g.announcement).toBe(announcement); // aucun dépouillement
+      expect(g.players.every((p) => !p.revealed)).toBe(true);
+      advance(1_000_000);
+      g.tick(); // aucun chrono ne reprend
+      expect(g.phase).toBe('ended');
+      expect(g.endReason).toBe('interrupted');
+    });
+  }
+  it('refusée au salon et après la fin ; doubles clics et requêtes périmées sans effet', () => {
+    const g = new Game('X');
+    for (let i = 0; i < 4; i++) g.join(`P${i}`, ANIMAL_IDS[i]);
+    expect(g.interrupt().ok).toBe(false);
+    g.start();
+    expect(g.interrupt(g.gameIndex + 1).ok).toBe(false);
+    expect(g.phase).toBe('words');
+    expect(g.interrupt(g.gameIndex).ok).toBe(true);
+    expect(g.interrupt(g.gameIndex).ok).toBe(false);
+  });
+  it('plus aucune action de jeu après l’interruption ; historique et mots conservés pour la révélation', () => {
+    const { g } = setup(6, 1);
+    g.setWords('A', 'B');
+    clues(g);
+    g.submitClue(g.order[0], 0, 'indice');
+    g.interrupt();
+    expect(g.submitClue(g.order[1], 1, 'x').ok).toBe(false);
+    expect(g.nextPlayer().ok).toBe(false);
+    expect(g.vote(g.alive()[0].id, null).ok).toBe(false);
+    expect(g.pickVictim(g.aliveImpostors()[0].id, g.aliveCivils()[0].id).ok).toBe(false);
+    expect(g.startDebriefRound().ok).toBe(false);
+    expect(g.setWords('C', 'D').ok).toBe(false);
+    const v = viewFor(g, { kind: 'visitor' }, 0);
+    expect(v.endReason).toBe('interrupted');
+    expect(v.winner).toBeNull();
+    expect(v.reveal!.history).toEqual([{ round: 1, civil: 'A', impostor: 'B' }]);
+    expect(v.clueLog[0].entries[0].clue).toBe('indice');
+    expect(Object.keys(v.reveal!.roles)).toHaveLength(6);
+  });
+  it('« Nouvelle partie » dans le même salon ; un ancien chrono ne touche pas la suivante', () => {
+    const { g, advance } = setup(6, 1);
+    g.setWords('A', 'B');
+    clues(g);
+    const armed = g.deadline!;
+    const ids = g.players.map((p) => p.id);
+    g.interrupt();
+    expect(g.newGame().ok).toBe(true);
+    expect(g.players.map((p) => p.id)).toEqual(ids);
+    expect(g.endReason).toBeNull();
+    expect(g.clueLog).toEqual([]);
+    g.start();
+    g.setWords('C', 'D');
+    clues(g);
+    advance(1000);
+    g.tick(armed);
+    expect(g.currentIdx).toBe(0);
+    expect(g.phase).toBe('clues');
+  });
+  it('une victoire normale reste distincte', () => {
+    const { g } = setup(5, 1);
+    civilsWin(g);
+    expect(g.endReason).toBe('victory');
+    expect(g.interrupt().ok).toBe(false);
+  });
+});
+
+describe('manche « débrief et vote uniquement »', () => {
+  /** 8 joueurs, 2 imposteurs : un vote sans élimination mène à la manche 2, partie non terminée. */
+  const betweenRounds = () => {
+    const ctx = setup(8, 2);
+    toVote(ctx.g);
+    ctx.g.closeVote();
+    expect(ctx.g.phase).toBe('words');
+    return ctx;
+  };
+  it('refusé hors entre-manches : salon, premiers mots, phases actives, après la fin', () => {
+    const { g } = setup(8, 2);
+    expect(g.round).toBe(1);
+    expect(g.startDebriefRound().ok).toBe(false); // premier round : pas de rôles révélés
+    g.setWords('A', 'B');
+    expect(g.startDebriefRound().ok).toBe(false); // mélange
+    clues(g);
+    expect(g.startDebriefRound().ok).toBe(false);
+    const e = setup(5, 1);
+    civilsWin(e.g);
+    expect(e.g.startDebriefRound().ok).toBe(false);
+    expect(viewFor(e.g, { kind: 'host' }, 0).canDebriefOnly).toBe(false);
+  });
+  it('conserve rôles, mots, éliminations et historiques ; manche avancée une seule fois ; directement en débrief', () => {
+    const { g } = betweenRounds();
+    expect(viewFor(g, { kind: 'host' }, 0).canDebriefOnly).toBe(true);
+    const roles = g.players.map((p) => p.role);
+    const alive = g.players.map((p) => p.alive);
+    const history = JSON.parse(JSON.stringify(g.history));
+    const logLen = g.clueLog.length;
+    const first = JSON.stringify(g.clueLog);
+    expect(g.round).toBe(2);
+    expect(g.startDebriefRound(2).ok).toBe(true);
+    expect(g.round).toBe(2);
+    expect(g.phase).toBe('debrief');
+    expect(g.debriefOnly).toBe(true);
+    expect(g.players.map((p) => p.role)).toEqual(roles);
+    expect(g.players.map((p) => p.alive)).toEqual(alive);
+    expect(g.currentWords).toEqual({ civil: 'Plage', impostor: 'Désert' });
+    expect(g.players.every((p) => p.word === (p.role === 'civil' ? 'Plage' : 'Désert'))).toBe(true);
+    expect(g.history).toEqual(history);
+    expect(g.order).toEqual([]);
+    expect(g.victimPicks.size).toBe(0);
+    expect(g.clueLog).toHaveLength(logLen + 1);
+    expect(JSON.stringify(g.clueLog.slice(0, logLen))).toBe(first);
+    expect(g.clueLog[logLen]).toEqual({ round: 2, debriefOnly: true, entries: [] }); // aucun passage inventé
+  });
+  it('lancement unique : double commande et commande périmée refusées, un seul chrono', () => {
+    const { g, advance } = betweenRounds();
+    expect(g.startDebriefRound(1).ok).toBe(false); // périmée
+    expect(g.startDebriefRound(2).ok).toBe(true);
+    const dl = g.deadline;
+    advance(5000);
+    expect(g.startDebriefRound(2).ok).toBe(false);
+    expect(g.startDebriefRound().ok).toBe(false);
+    expect(g.deadline).toBe(dl);
+    expect(g.clueLog.filter((r) => r.round === 2)).toHaveLength(1);
+    expect(dl! - (g as unknown as { now: () => number }).now() + 5000).toBe(DEBRIEF_MS);
+  });
+  it('aucun chrono d’indices ni de victime ; débrief → vote par expiration', () => {
+    const { g, advance } = betweenRounds();
+    g.startDebriefRound();
+    expect(g.nextPlayer().ok).toBe(false);
+    expect(g.submitClue(g.alive()[0].id, 0, 'x').ok).toBe(false);
+    expect(g.pickVictim(g.aliveImpostors()[0].id, g.aliveCivils()[0].id).ok).toBe(false);
+    advance(DEBRIEF_MS - 1);
+    g.tick();
+    expect(g.phase).toBe('debrief');
+    advance(2);
+    g.tick();
+    expect(g.phase).toBe('vote');
+    expect(g.debriefOnly).toBe(true);
+    expect(g.deadline! - (g as unknown as { now: () => number }).now()).toBe(VOTE_MS);
+  });
+  it('« Passer au vote » et prolongation réutilisent les commandes existantes', () => {
+    const { g } = betweenRounds();
+    g.startDebriefRound();
+    expect(g.extendDebrief().ok).toBe(true);
+    expect(g.skipDebrief().ok).toBe(true);
+    expect(g.phase).toBe('vote');
+  });
+  it('le vote existant résout : élimination, puis nouveau choix possible ; victoire via la règle unique', () => {
+    const { g } = betweenRounds();
+    g.startDebriefRound();
+    g.skipDebrief();
+    const imp = g.aliveImpostors()[0];
+    g.alive().forEach((p) => g.vote(p.id, p.id === imp.id ? null : imp.id)); // clôture anticipée
+    expect(g.phase).toBe('words');
+    expect(g.round).toBe(3);
+    expect(g.debriefOnly).toBe(false);
+    expect(g.announcement).toMatchObject({ kind: 'vote', outcome: 'eliminated', eliminatedId: imp.id });
+    expect(g.canDebriefOnly()).toBe(true); // nouveau choix
+    expect(g.startDebriefRound(3).ok).toBe(true);
+    expect(g.round).toBe(3);
+    expect(g.clueLog.map((r) => r.round)).toEqual([1, 2, 3]);
+  });
+  it('une manche normale reste possible ; les mots sont redemandés', () => {
+    const { g } = betweenRounds();
+    expect(g.setWords('X', 'Y').ok).toBe(true);
+    expect(g.debriefOnly).toBe(false);
+    expect(g.phase).toBe('discovery');
+  });
+  it('ne contourne pas la victoire : imposteurs au moins aussi nombreux → fin immédiate, aucun vote en plus', () => {
+    const { g } = setup(4, 1);
+    toVote(g); // 2 civils / 1 imposteur
+    g.closeVote();
+    expect(g.canDebriefOnly()).toBe(true);
+    g.startDebriefRound();
+    g.skipDebrief();
+    const [a, b] = g.aliveCivils();
+    const imp = g.aliveImpostors()[0];
+    g.vote(imp.id, a.id);
+    g.vote(b.id, a.id);
+    g.vote(a.id, null);
+    expect(g.phase).toBe('ended'); // 1 civil / 1 imposteur
+    expect(g.winner).toBe('impostor');
+    expect(g.endReason).toBe('victory');
+    expect(g.startDebriefRound().ok).toBe(false);
+  });
+  it('la reconnexion retrouve phase et échéance réelles (vue serveur)', () => {
+    const { g, advance } = betweenRounds();
+    g.startDebriefRound();
+    const dl = g.deadline;
+    advance(30_000);
+    g.setConnected(g.alive()[0].id, false);
+    g.setConnected(g.alive()[0].id, true);
+    const v = viewFor(g, { kind: 'player', id: g.alive()[0].id }, 0);
+    expect(v.phase).toBe('debrief');
+    expect(v.deadline).toBe(dl);
+    expect(v.debriefOnly).toBe(true);
+    expect(v.me!.word).toBe(g.alive()[0].word);
   });
 });

@@ -288,3 +288,71 @@ describe('limite de temps par tour (serveur)', () => {
     [host, back, ...ps].forEach((c) => c.s.disconnect());
   }, 20000);
 });
+
+describe('débrief et vote uniquement, interruption (sockets)', () => {
+  it('droits, lancement unique, vote existant, interruption puis nouvelle partie', async () => {
+    const host = connect();
+    const created = await emit<{ code: string; adminToken: string }>(host.s, 'room:create', { maxPlayers: 4, impostors: 1 });
+    await emit(host.s, 'session:resume', { code: created.code, adminToken: created.adminToken });
+    const ps: Client[] = [];
+    for (let i = 0; i < 4; i++) {
+      const c = connect();
+      await emit(c.s, 'session:resume', { code: created.code });
+      c.token = (await emit<{ token: string }>(c.s, 'player:join', { name: `D${i}`, animal: ANIMAL[i] })).token;
+      ps.push(c);
+    }
+    const act = (c: Client, m: Record<string, unknown>) => emit<{ ok: boolean }>(c.s, 'act', m);
+    await act(host, { type: 'start' });
+    await act(host, { type: 'setWords', civil: 'A', impostor: 'B' });
+    await until(host, (s) => s.phase === 'clues');
+    // pas de débrief-vote pendant une phase active
+    expect((await act(host, { type: 'startDebrief' })).ok).toBe(false);
+    while (host.state!.phase === 'clues') { await act(host, { type: 'nextPlayer' }); await new Promise((r) => setTimeout(r, 30)); }
+    await until(host, (s) => s.phase === 'victim');
+    const imp = ps.find((c) => c.state!.me!.role === 'impostor')!;
+    const civ = ps.find((c) => c.state!.me!.role === 'civil')!;
+    await act(imp, { type: 'pickVictim', targetId: civ.state!.me!.id });
+    await act(imp, { type: 'confirmVictim' });
+    await act(host, { type: 'skipDebrief' });
+    await until(host, (s) => s.phase === 'vote');
+    await act(host, { type: 'closeVote' });
+    const w = await until(host, (s) => s.phase === 'words' && s.round === 2);
+    expect(w.canDebriefOnly).toBe(true);
+    const roles = JSON.stringify(w.host!.roles);
+    // droits : un joueur ne peut ni lancer ni interrompre
+    expect((await act(ps[0], { type: 'startDebrief', round: 2 })).ok).toBe(false);
+    expect((await act(ps[0], { type: 'interrupt' })).ok).toBe(false);
+    expect((await act(host, { type: 'startDebrief', round: 1 })).ok).toBe(false); // périmée
+    expect((await act(host, { type: 'startDebrief', round: 2 })).ok).toBe(true);
+    expect((await act(host, { type: 'startDebrief', round: 2 })).ok).toBe(false); // double
+    const d = await until(host, (s) => s.phase === 'debrief');
+    expect(d.round).toBe(2);
+    expect(d.debriefOnly).toBe(true);
+    expect(JSON.stringify(d.host!.roles)).toBe(roles);
+    expect(d.order).toEqual([]);
+    expect(d.clueLog.at(-1)).toMatchObject({ round: 2, debriefOnly: true, entries: [] });
+    // reconnexion : même phase, même échéance
+    const back = connect();
+    await emit(back.s, 'session:resume', { code: created.code, playerToken: ps[1].token });
+    expect((await until(back, (s) => s.viewer === 'player')).deadline).toBe(d.deadline);
+    await act(host, { type: 'skipDebrief' });
+    await until(host, (s) => s.phase === 'vote');
+    // interruption en plein vote : aucun dépouillement
+    const gi = host.state!.gameIndex;
+    expect((await act(host, { type: 'interrupt', gameIndex: gi + 5 })).ok).toBe(false);
+    expect((await act(host, { type: 'interrupt', gameIndex: gi })).ok).toBe(true);
+    const end = await until(ps[0], (s) => s.phase === 'ended');
+    expect(end.endReason).toBe('interrupted');
+    expect(end.winner).toBeNull();
+    expect(end.deadline).toBeNull();
+    expect(end.players.filter((p) => p.alive)).toHaveLength(3);
+    expect((await act(host, { type: 'closeVote' })).ok).toBe(false);
+    expect((await act(host, { type: 'interrupt', gameIndex: gi })).ok).toBe(false);
+    expect((await act(host, { type: 'startDebrief', round: 2 })).ok).toBe(false);
+    expect((await act(host, { type: 'newGame' })).ok).toBe(true);
+    const lobby = await until(host, (s) => s.phase === 'lobby');
+    expect(lobby.players).toHaveLength(4);
+    expect(lobby.endReason).toBeNull();
+    [host, back, ...ps].forEach((c) => c.s.disconnect());
+  }, 30000);
+});
