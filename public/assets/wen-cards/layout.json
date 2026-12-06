@@ -1,0 +1,25 @@
+{
+  "note": "Starting points in percentages of card bounds; refine by visual inspection.",
+  "role": {
+    "centerX": 50,
+    "centerY": 9,
+    "maxWidth": 56
+  },
+  "avatar": {
+    "left": 25,
+    "top": 23,
+    "width": 50,
+    "height": 33
+  },
+  "wordLabel": {
+    "centerX": 50,
+    "centerY": 66.5
+  },
+  "word": {
+    "centerX": 50,
+    "centerY": 75,
+    "maxWidth": 77,
+    "maxHeight": 16
+  },
+  "teammates": "Separate matching panel below the card, inside the modal."
+}

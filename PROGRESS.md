@@ -53,11 +53,23 @@
 ## Ajustements lot 4
 - Croix rouge désaturée (#D97772), point vert de connexion (remplacé par le badge ambre hors ligne), compteur « n en jeu · m éliminé(s) » au-dessus du camp (`campSummary`, testé). 118 tests.
 
-## Itération « lot 5 : disposition de l'écran de partie »
-- `GameLayout` (grille CSS) pour joueur et organisateur : PC deux colonnes (interactions + historique à gauche, camp à droite, défilements propres), étroit empilé interactions → camp → vote → historique. Liste « Joueurs » de l'organisateur repliable. 118 tests, typecheck, build OK.
-- Vérification visuelle réelle (Chrome headless, vue organisateur, 20 joueurs dont 2 déconnectés, pseudo long, historique) : 1366×768 et 1920×1080 corrects (action, historique et camp visibles ensemble) ; empilement correct à 500 px sans débordement. Non vérifié : 390 px exact (largeur minimale du navigateur headless), vue joueur, clavier mobile, débrief/vote/fin, camp à 5/10 joueurs, éliminés visibles à l'écran.
+## Itération « lot 5 : disposition de l'écran de partie » (corrigée)
+- `GameLayout` (grille CSS) : bandeau pleine largeur, gauche ~65 % (interaction puis camp), droite ~35 % (historique, anciennes manches et liste Joueurs repliables). Bug de recouvrement : enfants `align-items: start` débordant des pistes plafonnées → `stretch` + `min-height: 0` + défilement par colonne. Carte secrète masquée par défaut (ouverte seulement à la découverte).
+- Vérifications visuelles réelles (Chrome headless, serveur local, 20 joueurs dont un déconnecté, pseudo long, historique long) : organisateur à la saisie des mots (20 et 5 joueurs, 1366×768) ; joueur actif à la saisie d'indice (1366×768, 1920×1080, 500 px) ; débrief joueur avec carte ouverte (1366×768) ; fin de vote avec éliminé (1366×768). Aucun recouvrement ni débordement horizontal constaté ; bouton d'envoi et boutons de formulaire accessibles. Non vérifié : 390 px exact (largeur minimale du navigateur headless), barre de vote visible pendant un vote, clavier mobile, redimensionnement avec saisie en cours, écran de fin, camp à 10 joueurs.
+- 118 tests, typecheck et build OK.
+
+## Itération « disposition PC/téléphone et carte en modale »
+- `GameLayout` refondu : PC en deux colonnes (action compacte + camp à gauche ; profil + carnet à droite, bandeau supprimé), téléphone avec bandeau, onglets Camp / Indices / Joueurs (ouverture automatique de « Joueurs » une fois par phase de choix de cible) et zone d'action en bas. Camp dimensionné sur la boîte réelle (`computeCampLayout(W, H, …)`, sièges à taille décroissante, hauteur propre à chaque pseudo), `RosterGrid` pour le téléphone, nouveau décor en `cover`, ClueForm sur une ligne. « Ma carte » : modale avec dos/face, focus, Échap, réduction d'animations ; carte auto-ouverte (face visible) pendant la découverte.
+- Aucune règle ni protocole modifié : 118 tests, typecheck et build OK.
+- Vérifié dans Chrome (headless ; 1366×768, 1920×1080, 390×844 ; scripts de pilotage hors dépôt, captures dans `captures-verif/`) : camp à 3, 10 et 20 joueurs (aucun siège coupé ni recouvré, aucun débordement horizontal, bas du camp visible sans défilement sur PC) ; pseudo long ; joueur actif, joueur qui attend, organisateur (indices, mots à 20 joueurs, victime) ; victime, débrief, vote, fin ; quatre combinaisons connexion/élimination ; carte (ouverture, retournement, fermeture par croix/Échap/fond, réouverture au dos, focus, piège Tab, 8 coéquipiers sur 390 px et 844×390) ; redimensionnement avec saisie en cours (texte, chrono et connexion conservés, 0 nouvelle WebSocket) ; sélection conservée entre onglets et mise à jour serveur sans retour forcé ; images manquantes.
+- Limites : vrai clavier de téléphone non testé (émulation Chrome seulement, pas de Safari/iOS) ; à l'écran de fin sur PC avec beaucoup de joueurs la colonne gauche peut défiler ; à 20 joueurs sur téléphone les avatars du camp sont petits (≈ 37 px, la sélection se fait dans « Joueurs »).
 
 ## Non fait / à faire
 - **Déploiement réel** : aucun accès hébergeur dans cet environnement (pas de CLI/identifiants). Étapes dans le README.
 - Test avec de vrais joueurs sur téléphones et réseaux variés (à faire avant la soirée).
 - Idées : changer d'animal dans le salon, pause des chronos, persistance des salons, sons.
+
+- Finitions : barres de défilement fines (piste transparente, curseur bleu-gris), plus de gouttière forcée ; décor du camp rempli sur toute la largeur de la colonne (plus de plafond de largeur ni de marges), hauteur toujours déterminée par l’espace disponible ; placement des joueurs sur une ellipse adaptée aux dimensions réelles ; colonne du carnet bornée (300–430 px).
+
+## Cartes privées marine
+- Intégration du design des cartes (voir SPEC). Vérifié dans Chrome headless : civil, imposteur seul, imposteurs avec coéquipier éliminé, mot de 25 caractères, lapin/cerf, 1366×768, 390×844 et 844×390 ; ouverture, retournement, Échap, réouverture au dos, absence de rôle/mot/coéquipiers au dos. Captures : captures-verif/carte-*.png. Reste à tester : vrai téléphone/iOS, découverte initiale non rejouée visuellement.

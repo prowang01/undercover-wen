@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import type { ActionResult, ClientState } from '../shared/types';
+import type { ActionResult, ClientState, PublicPlayer } from '../shared/types';
 import { Animal } from './animals';
-import { AnnouncementBanner, Camp, GameLayout, ClueHistory, Countdown, DebriefOnlyNote, CopyButton, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+import { AnnouncementBanner, Camp, RosterGrid, GameLayout, ClueHistory, Countdown, DebriefOnlyNote, CopyButton, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
 import { EndPanel } from './PlayerView';
 import { Lobby } from './Lobby';
 
@@ -37,78 +37,98 @@ export function HostView({ state, now, act, adminLink }: Props) {
   const cluesDone = state.phase === 'clues' && state.currentIdx >= state.order.length;
   const activeName = state.phase === 'clues' ? byId(state.order[state.currentIdx])?.name : undefined;
 
-  const head = (
+  const timedPhase = state.phase === 'shuffle' || state.phase === 'discovery' || state.phase === 'clues' || state.phase === 'victim' || state.phase === 'debrief' || state.phase === 'vote';
+  const total = state.phase === 'vote' ? 15000 : state.phase === 'discovery' ? 10000 : state.phase === 'shuffle' ? 2800 : state.phase === 'victim' ? 30000 : state.phase === 'clues' ? state.turnMs : 180000;
+
+  const options = (
+    <details className="panel options">
+      <summary>Options organisateur</summary>
+      <p><strong>Lien admin privé</strong> : à garder pour toi. Il te rend les commandes si tu changes d’appareil ou de navigateur.</p>
+      <CopyButton text={adminLink} label="Copier mon lien admin" />
+      {state.phase !== 'lobby' && state.phase !== 'ended' && (
+        <div className="restart">
+          {!confirmStop ? (
+            <button className="btn btn-ghost" onClick={() => setConfirmStop(true)}>Terminer la partie</button>
+          ) : (
+            <>
+              <p className="error">Terminer cette partie ? Aucun gagnant ne sera désigné.</p>
+              <div className="btn-row">
+                <button className="btn btn-ghost" onClick={() => setConfirmStop(false)}>Annuler</button>
+                <button
+                  className="btn btn-primary"
+                  disabled={pending}
+                  onClick={async () => {
+                    setPending(true);
+                    await run('interrupt', { gameIndex: state.gameIndex });
+                    setPending(false);
+                    setConfirmStop(false);
+                  }}
+                >
+                  Terminer la partie
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </details>
+  );
+  const lobbyHead = (
     <>
       <header className="host-bar panel">
-        {state.phase !== 'lobby' && (
-          <div>
-            <small>Salon</small>
-            <strong className="code">{state.code}</strong>
-          </div>
-        )}
         <div className="grow">
-          <h2>
-            {PHASE_LABEL[state.phase]}
-            {state.round > 0 && state.phase !== 'ended' ? ` · Round ${state.round}` : ''}
-          </h2>
+          <h2>{PHASE_LABEL[state.phase]}</h2>
         </div>
-        {(state.phase === 'shuffle' || state.phase === 'discovery' || state.phase === 'clues' || state.phase === 'debrief' || state.phase === 'vote') && (
-          <Countdown deadline={state.deadline} now={now} total={state.phase === 'vote' ? 15000 : state.phase === 'discovery' ? 10000 : state.phase === 'shuffle' ? 2800 : state.phase === 'clues' ? state.turnMs : 180000} />
-        )}
       </header>
-
-      <details className="panel options">
-        <summary>Options organisateur</summary>
-        <p><strong>Lien admin privé</strong> : à garder pour toi. Il te rend les commandes si tu changes d’appareil ou de navigateur.</p>
-        <CopyButton text={adminLink} label="Copier mon lien admin" />
-        {state.phase !== 'lobby' && state.phase !== 'ended' && (
-          <div className="restart">
-            {!confirmStop ? (
-              <button className="btn btn-ghost" onClick={() => setConfirmStop(true)}>Terminer la partie</button>
-            ) : (
-              <>
-                <p className="error">Terminer cette partie ? Aucun gagnant ne sera désigné.</p>
-                <div className="btn-row">
-                  <button className="btn btn-ghost" onClick={() => setConfirmStop(false)}>Annuler</button>
-                  <button
-                    className="btn btn-primary"
-                    disabled={pending}
-                    onClick={async () => {
-                      setPending(true);
-                      await run('interrupt', { gameIndex: state.gameIndex });
-                      setPending(false);
-                      setConfirmStop(false);
-                    }}
-                  >
-                    Terminer la partie
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </details>
+      {options}
     </>
   );
+  const profile = (
+    <section className="panel profile" aria-label="Organisateur et salon">
+      <div className="profile-top">
+        <div className="profile-id">
+          <span className="host-mark" aria-hidden>★</span>
+          <div>
+            <strong>Organisateur</strong>
+            <small>Tu ne joues pas</small>
+          </div>
+        </div>
+        <div className="profile-room">
+          <small>Salon</small>
+          <b className="room">{state.code}</b>
+        </div>
+      </div>
+      {state.round > 0 && state.phase !== 'ended' && <div className="profile-meta"><span>Manche {state.round}</span></div>}
+      {options}
+    </section>
+  );
+  const seatProps = {
+    players: state.players,
+    activeId,
+    order: ORDER_PHASES.includes(state.phase) ? state.order : undefined,
+    votedIds: state.votedIds,
+    highlightIds: host.victim?.unanimous ? [host.victim.unanimous] : undefined,
+    tag: (p: PublicPlayer) => (
+      <span className={`rolechip ${host.roles[p.id] ?? ''}`}>
+        {host.roles[p.id] ? roleLabel(host.roles[p.id]) : ''}
+        {host.victim && p.alive && host.victim.tally[p.id] !== undefined && ` · ${host.victim.tally[p.id]}/${host.victim.total}`}
+      </span>
+    ),
+  };
   const camp = (
-        <section className="camp-wrap">
-          <Camp
-            players={state.players}
-            activeId={activeId}
-            order={ORDER_PHASES.includes(state.phase) ? state.order : undefined}
-            votedIds={state.votedIds}
-            highlightIds={host.victim?.unanimous ? [host.victim.unanimous] : undefined}
-            tag={(p) => (
-              <span className={`rolechip ${host.roles[p.id] ?? ''}`}>
-                {host.roles[p.id] ? roleLabel(host.roles[p.id]) : ''}
-                {host.victim && p.alive && host.victim.tally[p.id] !== undefined && ` · ${host.victim.tally[p.id]}/${host.victim.total}`}
-              </span>
-            )}
-          />
-        </section>
+    <section className="camp-wrap">
+      <Camp {...seatProps} />
+    </section>
   );
   const controls = (
         <section className="panel controls">
+          <div className="act-head">
+            <h2>
+              {PHASE_LABEL[state.phase]}
+              {state.round > 0 && state.phase !== 'ended' && state.phase !== 'shuffle' ? <span className="act-round"> · Manche {state.round}</span> : null}
+            </h2>
+            {timedPhase && <Countdown deadline={state.deadline} now={now} total={total} />}
+          </div>
           <AnnouncementBanner a={state.announcement} players={state.players} />
 
           {(state.phase === 'debrief' || state.phase === 'vote') && <DebriefOnlyNote state={state} />}
@@ -158,18 +178,17 @@ export function HostView({ state, now, act, adminLink }: Props) {
           {state.phase === 'words' && !askWords && !(state.canDebriefOnly && normalFor !== state.round) && (
             <>
               <h3>Round {state.round} : nouveaux mots</h3>
-              <p className="muted">
-                La partie conserve les rôles et les éliminations. Seule la paire de mots change : rien n’est
-                distribué avant « Lancer le round ».
-              </p>
-              <label className="field">
-                <span>Mot des civils</span>
-                <input value={civil} onChange={(e) => setCivil(e.target.value)} maxLength={40} />
-              </label>
-              <label className="field">
-                <span>Mot des imposteurs</span>
-                <input value={impostor} onChange={(e) => setImpostor(e.target.value)} maxLength={40} />
-              </label>
+              <p className="muted">Rôles et éliminations conservés ; seule la paire de mots change. Rien n’est distribué avant « Lancer le round ».</p>
+              <div className="words-grid">
+                <label className="field">
+                  <span>Mot des civils</span>
+                  <input value={civil} onChange={(e) => setCivil(e.target.value)} maxLength={40} />
+                </label>
+                <label className="field">
+                  <span>Mot des imposteurs</span>
+                  <input value={impostor} onChange={(e) => setImpostor(e.target.value)} maxLength={40} />
+                </label>
+              </div>
               <button
                 className="btn btn-primary big"
                 disabled={!civil.trim() || !impostor.trim()}
@@ -190,7 +209,6 @@ export function HostView({ state, now, act, adminLink }: Props) {
 
           {state.phase === 'shuffle' && (
             <>
-              <p className="callout">Distribution des rôles en cours : mise en scène du mélange, puis découverte des cartes.</p>
               <ShuffleDeck />
             </>
           )}
@@ -201,7 +219,6 @@ export function HostView({ state, now, act, adminLink }: Props) {
                 Les joueurs découvrent leur carte ({host.currentWords?.civil} / {host.currentWords?.impostor}).
                 Les indices commencent automatiquement à la fin du compte à rebours.
               </p>
-              <Countdown deadline={state.deadline} now={now} total={10000} />
             </>
           )}
 
@@ -222,12 +239,7 @@ export function HostView({ state, now, act, adminLink }: Props) {
 
           {state.phase === 'victim' && (
             <>
-              <h3>Choix secret des imposteurs</h3>
-              <Countdown deadline={state.deadline} now={now} total={30000} />
-              <p className="muted">
-                Les imposteurs vivants doivent choisir la même cible ; sans accord à l’échéance, un civil est éliminé au hasard.
-                Aucune décision à prendre : la phase se termine seule.
-              </p>
+              <p className="muted">Choix secret des imposteurs : même cible, sinon un civil est éliminé au hasard à l’échéance. Rien à décider.</p>
               <ul className="teampicks">
                 {Object.entries(host.victimPicks).map(([id, t]) => (
                   <li key={id}>
@@ -309,16 +321,19 @@ export function HostView({ state, now, act, adminLink }: Props) {
   if (state.phase === 'lobby')
     return (
       <div className="host-layout">
-        {head}
+        {lobbyHead}
         <Lobby state={state} isHost act={act} />
       </div>
     );
 
   return (
     <GameLayout
-      main={<>{head}{controls}</>}
+      profile={profile}
+      main={controls}
       camp={camp}
-      history={<><ClueHistory state={state} />{playersPanel}</>}
+      roster={<RosterGrid {...seatProps} />}
+      history={<ClueHistory state={state} />}
+      side={playersPanel}
     />
   );
 }

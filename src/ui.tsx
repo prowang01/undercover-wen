@@ -1,7 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CLUE_SKIP_LABEL, MAX_CLUE_LENGTH, type ActionResult, type Announcement, type ClientState, type PublicPlayer, type Role } from '../shared/types';
 import { Animal } from './animals';
 import { ANIMALS } from '../shared/animals';
+
+/** Libellés courts affichés dans le carnet (présentation seule : les données gardent CLUE_SKIP_LABEL). */
+const CLUE_SKIP_SHORT: Record<keyof typeof CLUE_SKIP_LABEL, string> = { timeout: 'Temps écoulé', host: 'Tour passé' };
 
 export const animalName = (id: string) => ANIMALS.find((a) => a.id === id)?.name ?? id;
 export const roleLabel = (r: Role) => (r === 'civil' ? 'Civil' : 'Imposteur');
@@ -54,60 +57,98 @@ interface CampProps {
   votedIds?: string[];
 }
 
-/** Position du feu dans camp-night.webp (en fraction de l’image) et taille de son emprise (px à l’échelle 1672×941). */
+/** Téléphone / fenêtre basse : disposition à onglets (mêmes seuils que le CSS de .game-grid). */
+export const PHONE_QUERY = '(max-width: 979px), (max-height: 559px)';
+
+export function useMedia(query: string) {
+  const [match, setMatch] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const update = () => setMatch(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [query]);
+  return match;
+}
+
+/** Foyer de camp-night.webp : fraction de l’image (le décor est en `cover` ancré sur le foyer) et emprise en px d’image (1672×941). */
 const IMG_W = 1672;
 const IMG_H = 941;
 const FIRE_Y = 0.52;
 const FIRE_RX = 110;
 const FIRE_RY = 90;
 
-interface CampLayout {
-  height: number;
+export interface CampLayout {
   seatW: number;
   portrait: number;
+  /** Taille de police (px) des pseudos ; tags et statuts en dérivent. */
+  fs: number;
+  /** Position (centre) de chaque siège, dans l’ordre des joueurs. */
   seats: { x: number; y: number }[];
-  /** Échelle d’affichage de l’image (px d’écran par px d’image). */
-  scale: number;
+  /** Vrai si le placement en anneaux n’a pas pu éviter tout recouvrement (repli en grille). */
+  grid: boolean;
+}
+
+export interface CampLayoutOptions {
+  /** Téléphone : pas de tag ni de libellé de statut sous le pseudo. */
+  compact: boolean;
+  /** Longueur du pseudo de chaque joueur (réserve de lignes par siège). */
+  nameLens: number[];
+  /** Lignes de libellé de statut à réserver (0, 1 ou 2). */
+  statusLines: number;
+}
+
+function seatDims(k: number, o: CampLayoutOptions) {
+  const portrait = Math.max(o.compact ? 34 : 40, Math.round((o.compact ? 50 : 64) * k));
+  const fs = Math.max(11, Math.round(13 * k));
+  const seatW = Math.max(portrait + 22, Math.round((o.compact ? 78 : 94) * k), o.compact ? 0 : 84);
+  const cpl = Math.max(4, Math.floor((seatW - 12) / (fs * 0.72)));
+  const base = portrait * 1.12 + 12 + (o.compact ? 0 : Math.max(fs * 1.3, 22) + o.statusLines * fs);
+  const heights = o.nameLens.map((len) => Math.round(base + Math.min(4, Math.max(1, Math.ceil(len / cpl))) * fs * 1.2));
+  return { portrait, fs, seatW, heights };
 }
 
 /**
- * Place les joueurs en anneaux elliptiques autour du feu de l’image.
- * L’image est affichée en `cover` ancrée sur le feu (50 % / 52 %) : le feu reste donc
- * à (W/2, 0,52·H) quelle que soit la taille, et son emprise suit l’échelle de l’image.
+ * Place les joueurs en anneaux elliptiques autour du foyer de l’image, dans une boîte W×H.
+ * L’image est en `cover` ancrée sur (50 %, FIRE_Y) : le foyer reste à (W/2, FIRE_Y·H) quelle que soit la taille.
+ * La taille des sièges décroît par paliers jusqu’à ce que tout tienne sans recouvrement ni débordement
+ * (la hauteur de chaque siège dépend du nombre de lignes de son pseudo) ; en dernier recours, grille régulière.
  */
-export function computeCampLayout(W: number, n: number): CampLayout {
-  const compact = W < 520;
-  const seatW = compact ? 84 : 104;
-  const seatH = compact ? 112 : 136;
-  const portrait = compact ? 58 : 76;
-  const minH = Math.max(compact ? 380 : 420, Math.ceil(W / 1.9));
-  // Échelle de l’image indépendante de la hauteur : le feu garde une taille raisonnable même sur un camp haut.
-  const scale = Math.max(W / IMG_W, 0.6);
-  const gapX = seatW * 0.96;
-  const gapY = seatH * 0.96;
+export function computeCampLayout(W: number, H: number, n: number, o: CampLayoutOptions): CampLayout {
+  const fireScale = Math.max(W / IMG_W, H / IMG_H);
+  const cx = W / 2;
+  const cy = FIRE_Y * H;
 
-  /** Anneau initial puis relaxation : les sièges se repoussent entre eux et évitent l’emprise du feu. */
-  const attempt = (H: number) => {
-    const s = scale;
-    const cx = W / 2;
-    const cy = FIRE_Y * H;
-    const ex = FIRE_RX * 0.75 * s + seatW * 0.35;
-    const ey = FIRE_RY * 0.85 * s + seatH * 0.35;
-    const minX = seatW / 2 + 2;
-    const maxX = W - seatW / 2 - 2;
-    const minY = seatH / 2 + 12;
-    const maxY = H - seatH / 2 - 6;
+  const attempt = (d: ReturnType<typeof seatDims>) => {
+    const { seatW, heights } = d;
+    const hAvg = heights.reduce((a, b) => a + b, 0) / Math.max(1, n);
+    // Sur téléphone (scène haute, image agrandie), l’exclusion autour du foyer est réduite pour garder un anneau.
+    const fk = o.compact ? 0.5 : 0.7;
+    const ex = FIRE_RX * fk * fireScale + seatW * 0.3;
+    const ey = FIRE_RY * fk * fireScale + hAvg * 0.3;
+    const minX = seatW / 2 + 5;
+    const maxX = W - seatW / 2 - 5;
+    if (maxX < minX) return null;
+    const lo = (i: number) => heights[i] / 2 + 9; // marge : joueur actif agrandi, pastille de numéro, halo
     const pts: { x: number; y: number }[] = [];
+    // Ellipse cible : occupe l’espace réellement disponible autour du foyer (sans étirer les sièges, ni dépasser un rapport 2:1).
+    const hMax = Math.max(...heights);
+    const spread = n <= 6 ? 0.7 : n <= 12 ? 0.78 : 0.95;
+    const ryT = Math.max(ey + 4, (Math.min(cy, H - cy) - hMax / 2 - 12) * spread);
+    const rxT = Math.max(ex + 4, Math.min(W / 2 - seatW / 2 - 8, ryT * 1.8) * spread);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-      const ring = n > 8 ? 1 + (i % 2) * 0.55 : 1;
-      pts.push({ x: cx + Math.cos(a) * (ex + 4) * ring * 1.25, y: cy + Math.sin(a) * (ey + 4) * ring * 1.25 });
+      const ring = n > 8 ? (i % 2 ? 0.72 : 1) : 1;
+      pts.push({ x: cx + Math.cos(a) * Math.max(ex + 4, rxT * ring), y: cy + Math.sin(a) * Math.max(ey + 4, ryT * ring) });
     }
     let clean = false;
-    for (let it = 0; it < 1000 && !clean; it++) {
+    for (let it = 0; it < 1200 && !clean; it++) {
       clean = true;
       for (let i = 0; i < n; i++)
         for (let j = i + 1; j < n; j++) {
+          const gapX = seatW * 0.98;
+          const gapY = ((heights[i] + heights[j]) / 2) * 0.98;
           const dx = pts[j].x - pts[i].x;
           const dy = pts[j].y - pts[i].y;
           const px = gapX - Math.abs(dx);
@@ -123,98 +164,74 @@ export function computeCampLayout(W: number, n: number): CampLayout {
             }
           }
         }
-      for (const p of pts) {
+      for (let i = 0; i < n; i++) {
+        const p = pts[i];
         const u = (p.x - cx) / ex;
         const v = (p.y - cy) / ey;
-        const d = Math.hypot(u, v);
-        if (d < 1) {
+        const dist = Math.hypot(u, v);
+        if (dist < 1) {
           clean = false;
-          const k = d < 1e-6 ? 1 : 1 / d;
-          p.x = cx + (d < 1e-6 ? 1 : u) * k * ex;
-          p.y = cy + (d < 1e-6 ? 0 : v) * k * ey;
+          const kk = dist < 1e-6 ? 1 : 1 / dist;
+          p.x = cx + (dist < 1e-6 ? 1 : u) * kk * ex;
+          p.y = cy + (dist < 1e-6 ? 0 : v) * kk * ey;
         }
         p.x = Math.min(maxX, Math.max(minX, p.x));
-        p.y = Math.min(maxY, Math.max(minY, p.y));
+        p.y = Math.min(H - lo(i), Math.max(lo(i), p.y));
+        if (H - lo(i) < lo(i)) return null;
       }
     }
     // Vérification finale (le recadrage aux bords peut recréer des chevauchements).
     for (let i = 0; i < n; i++) {
-      if (Math.hypot((pts[i].x - cx) / ex, (pts[i].y - cy) / ey) < 0.97) { return null; }
+      if (Math.hypot((pts[i].x - cx) / ex, (pts[i].y - cy) / ey) < 0.97) return null;
       for (let j = i + 1; j < n; j++)
-        if (Math.abs(pts[j].x - pts[i].x) < gapX - 1 && Math.abs(pts[j].y - pts[i].y) < gapY - 1) { return null; }
+        if (Math.abs(pts[j].x - pts[i].x) < seatW * 0.98 - 1 && Math.abs(pts[j].y - pts[i].y) < ((heights[i] + heights[j]) / 2) * 0.98 - 1) return null;
     }
     return pts;
   };
 
-  let H = minH;
-  let pts = attempt(H);
-  if (!pts) {
-    // Écran étroit : rangées au-dessus et au-dessous du feu, plus un siège de chaque côté si la place le permet.
-    const ex = FIRE_RX * 0.75 * scale + seatW * 0.35;
-    const ey = FIRE_RY * 0.85 * scale + seatH * 0.35;
-    const perRow = Math.max(1, Math.floor((W - 4) / gapX));
-    const rel: { x: number; y: number }[] = [];
-    let left = n;
-    const sideX = W / 2 - ex - gapX * 0.3;
-    if (sideX >= seatW / 2 + 2 && left >= 2) {
-      rel.push({ x: sideX, y: 0 }, { x: W - sideX, y: 0 });
-      left -= 2;
-    }
-    for (let k = 0; left > 0 && k < 40; k++) {
-      for (const dir of [-1, 1]) {
-        const m = Math.min(perRow, left);
-        if (m <= 0) break;
-        const y = dir * (ey + seatH * 0.4 + k * gapY);
-        for (let i = 0; i < m; i++) rel.push({ x: W / 2 + (i - (m - 1) / 2) * gapX, y });
-        left -= m;
-      }
-    }
-    const up = Math.max(0, ...rel.map((q) => -q.y)) + seatH / 2 + 14;
-    const down = Math.max(0, ...rel.map((q) => q.y)) + seatH / 2 + 10;
-    H = Math.max(minH, Math.ceil(up / FIRE_Y), Math.ceil(down / (1 - FIRE_Y)));
-    pts = rel.map((q) => ({ x: q.x, y: FIRE_Y * H + q.y }));
+  const kMin = 0.5;
+  let d = seatDims(1, o);
+  let pts: { x: number; y: number }[] | null = null;
+  for (let k = 1; k >= kMin - 1e-9; k -= 0.05) {
+    d = seatDims(k, o);
+    pts = attempt(d);
+    if (pts) break;
   }
-  const cy = FIRE_Y * H;
-  // Ordre de lecture : tour du feu dans le sens horaire, depuis le haut.
-  const ang = (q: { x: number; y: number }) => (Math.atan2(q.y - cy, q.x - W / 2) + Math.PI / 2 + 4 * Math.PI + 1e-6) % (2 * Math.PI);
-  const seats = pts.slice().sort((p, q) => ang(p) - ang(q));
-  return { height: H, seatW, portrait, seats, scale };
+  let grid = false;
+  if (!pts) {
+    // Repli : grille régulière centrée, sans tenir compte du foyer.
+    grid = true;
+    d = seatDims(kMin, o);
+    const perRow = Math.max(1, Math.floor(W / (d.seatW + 2)));
+    const rows = Math.ceil(n / perRow);
+    const rowH = Math.min(Math.max(...d.heights) + 2, (H - 8) / Math.max(1, rows));
+    pts = [];
+    for (let r = 0; r < rows; r++) {
+      const m = Math.min(perRow, n - r * perRow);
+      for (let i = 0; i < m; i++) pts.push({ x: W / 2 + (i - (m - 1) / 2) * (d.seatW + 2), y: H / 2 + (r - (rows - 1) / 2) * rowH });
+    }
+  }
+  return { seatW: d.seatW, portrait: d.portrait, fs: d.fs, seats: pts, grid };
 }
 
-const EDGE_TOP = '#0d1534';
-const EDGE_BOTTOM = '#1b1425';
-/** Image à l’échelle fixe, feu calé sur (50 %, FIRE_Y·H) ; au-delà des bords, teintes de l’image fondues. */
-function campBackground(l: CampLayout) {
-  const w = Math.round(IMG_W * l.scale);
-  const h = Math.round(IMG_H * l.scale);
-  const top = Math.round(FIRE_Y * l.height - FIRE_Y * h);
-  const f = 80;
-  return {
-    backgroundImage: [
-      `linear-gradient(to bottom, ${EDGE_TOP}, transparent)`,
-      `linear-gradient(to top, ${EDGE_BOTTOM}, transparent)`,
-      `url('/assets/wen-cartoon/web/camp-night.webp')`,
-      `linear-gradient(to bottom, ${EDGE_TOP} ${top + 20}px, ${EDGE_BOTTOM} ${top + h - 20}px)`,
-    ].join(','),
-    backgroundSize: `100% ${f}px, 100% ${f}px, ${w}px ${h}px, 100% 100%`,
-    backgroundPosition: `0 ${top}px, 0 ${top + h - f}px, 50% ${top}px, 0 0`,
-    backgroundRepeat: 'no-repeat',
-  } as const;
-}
-
-function useWidth<T extends HTMLElement>() {
+/** Taille réelle (clientWidth × clientHeight) d’un élément, suivie par ResizeObserver. */
+function useBox<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  const [w, setW] = useState(0);
+  const [box, setBox] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const update = () => setW(Math.round(el.clientWidth));
+    const update = () => {
+      const w = Math.round(el.clientWidth);
+      const h = Math.round(el.clientHeight);
+      setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+    };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  return [ref, w] as const;
+  return [ref, box] as const;
 }
 
 /** « 4 en jeu · 1 éliminé » : participants de la partie uniquement ; un déconnecté vivant reste en jeu. */
@@ -223,62 +240,136 @@ export function campSummary(players: PublicPlayer[]): string {
   return `${players.length - out} en jeu · ${out} éliminé${out > 1 ? 's' : ''}`;
 }
 
-export function Camp({ players, activeId, meId, selectedId, pickable, onPick, tag, order, highlightIds, votedIds }: CampProps) {
-  const n = players.length;
-  const [ref, width] = useWidth<HTMLDivElement>();
-  const layout = useMemo(() => computeCampLayout(width || 340, n), [width, n]);
+interface SeatFlags {
+  activeId?: string | null;
+  meId?: string;
+  selectedId?: string | null;
+  highlightIds?: string[];
+  clickable: boolean;
+}
+
+function seatClass(p: PublicPlayer, f: SeatFlags) {
+  return [
+    'seat',
+    p.alive ? '' : 'dead',
+    f.activeId === p.id ? 'active' : '',
+    f.selectedId === p.id ? 'selected' : '',
+    f.highlightIds?.includes(p.id) ? 'unanimous' : '',
+    f.clickable ? 'clickable' : '',
+    f.meId === p.id ? 'me' : '',
+    p.connected ? '' : 'offline',
+  ].join(' ');
+}
+
+/** Contenu d’un siège (même rendu dans le camp et dans la grille « Joueurs »). */
+function SeatBody({ p, portrait, order, votedIds, tag, showTag = true }: { p: PublicPlayer; portrait: number; order?: string[]; votedIds?: string[]; tag?: CampProps['tag']; showTag?: boolean }) {
+  const pos = order ? order.indexOf(p.id) : -1;
   return (
     <>
-    <p className="camp-count" role="status">{campSummary(players)}</p>
-    <div className="camp" data-count={n} ref={ref} style={{ height: layout.height, ['--sw' as string]: `${layout.seatW}px` }}>
-      <div className="camp-bg" style={campBackground(layout)} aria-hidden />
-      {players.map((p, i) => {
-        const { x, y } = layout.seats[i] ?? { x: 0, y: 0 };
-        const clickable = !!onPick && pickable?.includes(p.id);
-        const pos = order ? order.indexOf(p.id) : -1;
-        const cls = [
-          'seat',
-          p.alive ? '' : 'dead',
-          activeId === p.id ? 'active' : '',
-          selectedId === p.id ? 'selected' : '',
-          highlightIds?.includes(p.id) ? 'unanimous' : '',
-          clickable ? 'clickable' : '',
-          meId === p.id ? 'me' : '',
-          p.connected ? '' : 'offline',
-        ].join(' ');
-        const inner = (
-          <>
-            <span className="seat-portrait">
-              <Animal id={p.animal} size={layout.portrait} eliminated={!p.alive} connected={p.connected} />
-              {pos >= 0 && <span className="seat-order" title={`Passage n° ${pos + 1}`}>{pos + 1}</span>}
-              {p.alive && votedIds?.includes(p.id) && (
-                <span className="seat-voted" title="A voté">
-                  ✓<span className="sr-only">A voté</span>
-                </span>
-              )}
-            </span>
-            <span className="seat-name">{p.name}</span>
-            <span className="seat-tag">{tag?.(p)}</span>
-            <span className="seat-status">
-              {!p.alive && <span>Éliminé·e</span>}
-              {!p.connected && <span className="seat-offline-label">Hors ligne</span>}
-            </span>
-          </>
-        );
-        return (
-          <div className="seat-slot" key={p.id} style={{ left: x, top: y }}>
-            {clickable ? (
-              <button type="button" className={cls} onClick={() => onPick?.(p.id)}>
-                {inner}
-              </button>
-            ) : (
-              <div className={cls}>{inner}</div>
-            )}
-          </div>
-        );
-      })}
-    </div>
+      <span className="seat-portrait">
+        <Animal id={p.animal} size={portrait} eliminated={!p.alive} connected={p.connected} />
+        {pos >= 0 && <span className="seat-order" title={`Passage n° ${pos + 1}`}>{pos + 1}</span>}
+        {p.alive && votedIds?.includes(p.id) && (
+          <span className="seat-voted" title="A voté">
+            ✓<span className="sr-only">A voté</span>
+          </span>
+        )}
+      </span>
+      <span className="seat-name">{p.name}</span>
+      {showTag && <span className="seat-tag">{tag?.(p)}</span>}
+      {showTag && (
+        <span className="seat-status">
+          {!p.alive && <span>Éliminé·e</span>}
+          {!p.connected && <span className="seat-offline-label">Hors ligne</span>}
+        </span>
+      )}
     </>
+  );
+}
+
+/**
+ * Camp : le décor est limité à cette zone. Sur PC, la boîte s’adapte à la hauteur ET à la largeur disponibles
+ * (largeur réduite et centrée si la hauteur l’exige) ; sur téléphone, la hauteur suit la largeur et le camp est
+ * une vue d’ensemble (la sélection d’une cible se fait dans l’onglet « Joueurs »).
+ */
+export function Camp({ players, activeId, meId, selectedId, pickable, onPick, tag, order, highlightIds, votedIds }: CampProps) {
+  const n = players.length;
+  const phone = useMedia(PHONE_QUERY);
+  const [ref, box] = useBox<HTMLDivElement>();
+  const W = box.w;
+  const H = box.h;
+  const nameKey = players.map((p) => [...p.name].length).join(',');
+  const dead = players.some((p) => !p.alive);
+  const off = players.some((p) => !p.connected);
+  const statusLines = players.some((p) => !p.alive && !p.connected) ? 2 : dead || off ? 1 : 0;
+  const layout = useMemo(
+    () => (W > 0 && H > 0 ? computeCampLayout(W, H, n, { compact: phone, nameLens: nameKey.split(',').map(Number), statusLines }) : null),
+    [W, H, n, phone, nameKey, statusLines],
+  );
+  // Hauteur minimale du camp sur PC (selon le nombre de joueurs) : sous ce seuil, la colonne défile au lieu de superposer.
+  const stageStyle = !phone
+    ? { minHeight: 280 + Math.max(0, n - 6) * 10 }
+    : { height: n <= 6 ? 'clamp(340px, 100vw, 480px)' : n <= 12 ? 'clamp(440px, 130vw, 660px)' : 'clamp(600px, 190vw, 900px)' };
+  return (
+    <>
+      <p className="camp-count" role="status">{campSummary(players)}</p>
+      <div className="camp-stage" ref={ref} style={stageStyle}>
+        {layout && (
+          <div
+            className="camp"
+            data-count={n}
+            data-grid={layout.grid || undefined}
+            style={{ width: W, height: H, ['--sw' as string]: `${layout.seatW}px`, ['--fs' as string]: `${layout.fs}px` }}
+          >
+            <div className="camp-bg" aria-hidden />
+            {players.map((p, i) => {
+              const { x, y } = layout.seats[i] ?? { x: 0, y: 0 };
+              const clickable = !phone && !!onPick && !!pickable?.includes(p.id);
+              const cls = seatClass(p, { activeId, meId, selectedId, highlightIds, clickable });
+              const inner = <SeatBody p={p} portrait={layout.portrait} order={order} votedIds={votedIds} tag={tag} showTag={!phone} />;
+              return (
+                <div className="seat-slot" key={p.id} style={{ left: x, top: y }}>
+                  {clickable ? (
+                    <button type="button" className={cls} onClick={() => onPick?.(p.id)}>
+                      {inner}
+                    </button>
+                  ) : (
+                    <div className={cls}>{inner}</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Grille « Joueurs » (téléphone) : deux colonnes, cibles confortables au toucher, mêmes états que le camp. */
+export function RosterGrid({ players, activeId, meId, selectedId, pickable, onPick, tag, order, highlightIds, votedIds }: CampProps) {
+  return (
+    <section className="panel roster" aria-label="Joueurs">
+      <p className="camp-count" role="status">{campSummary(players)}</p>
+      <ul className="roster-grid">
+        {players.map((p) => {
+          const clickable = !!onPick && !!pickable?.includes(p.id);
+          const cls = `${seatClass(p, { activeId, meId, selectedId, highlightIds, clickable })} roster-card`;
+          const inner = <SeatBody p={p} portrait={52} order={order} votedIds={votedIds} tag={tag} />;
+          return (
+            <li key={p.id}>
+              {clickable ? (
+                <button type="button" className={cls} aria-pressed={selectedId === p.id} onClick={() => onPick?.(p.id)}>
+                  {inner}
+                </button>
+              ) : (
+                <div className={cls}>{inner}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -378,10 +469,9 @@ export function CurrentSpeaker({ state, meId }: { state: ClientState; meId?: str
   const mine = meId === id;
   return (
     <div className={`speaker ${mine ? 'mine' : ''}`} aria-live="polite">
-      <Animal id={p.animal} size={84} />
+      <Animal id={p.animal} size={38} connected={p.connected} />
       <div>
-        <small className="speaker-progress">Indice {state.currentIdx + 1} / {total}</small>
-        <strong className="speaker-name">{mine ? 'C’est ton tour !' : `Au tour de ${p.name}`}</strong>
+        <strong className="speaker-name">{mine ? 'C’est ton tour !' : `Au tour de ${p.name}`} <span className="speaker-progress">Indice {state.currentIdx + 1} / {total}</span></strong>
         {meId !== undefined && (
           <span className="speaker-msg">
             {mine ? 'Donne ton indice sur Discord, puis saisis-le ci-dessous.' : 'Écoute son indice sur Discord.'}
@@ -443,9 +533,10 @@ export function ClueForm({ state, act }: { state: ClientState; act: (type: strin
         void send();
       }}
     >
-      <label className="field">
-        <span>Ton indice</span>
+      <div className="clue-row">
         <input
+          aria-label="Ton indice"
+          placeholder="Ton indice"
           value={text}
           maxLength={MAX_CLUE_LENGTH}
           onChange={(e) => setText(e.target.value)}
@@ -454,58 +545,60 @@ export function ClueForm({ state, act }: { state: ClientState; act: (type: strin
           aria-invalid={!!error}
           autoFocus
         />
-      </label>
-      <small className="muted">{[...text].length} / {MAX_CLUE_LENGTH}</small>
+        <button type="submit" className="btn btn-primary" disabled={busy || !trimmed}>
+          {busy ? 'Envoi…' : 'Envoyer mon indice'}
+        </button>
+      </div>
+      <small className="muted clue-count">{[...text].length} / {MAX_CLUE_LENGTH}</small>
       {error && <p className="error" role="alert">{error}</p>}
-      <button type="submit" className="btn btn-primary big" disabled={busy || !trimmed}>
-        {busy ? 'Envoi…' : 'Envoyer mon indice'}
-      </button>
     </form>
   );
 }
 
-/** Résumé public des indices : manche actuelle ouverte, anciennes manches repliables. */
+/** Carnet public des indices : manche actuelle ouverte, anciennes manches repliables, défilement interne. */
 export function ClueHistory({ state }: { state: ClientState }) {
   const log = state.clueLog;
-  if (log.length === 0) return null;
   const latest = log.length - 1;
   const live = state.phase === 'clues';
   return (
-    <section className="panel clue-history" aria-label="Indices de la partie">
-      <h3>Indices</h3>
-      {[...log.keys()].reverse().map((i) => {
-        const r = log[i];
-        const current = i === latest;
-        return (
-          <details key={`${r.round}-${i}`} open={current} className="clue-round">
-            <summary>
-              Manche {r.round}{r.debriefOnly ? ' — débrief et vote' : ''}
-              {current && state.phase !== 'words' ? ' · en cours' : ''}
-            </summary>
-            {r.debriefOnly ? (
-              <p className="muted">Débrief et vote uniquement — aucun indice prévu</p>
-            ) : (
-            <ol className="clue-list">
-              {r.entries.map((e, n) => {
-                const active = current && live && n === state.currentIdx;
-                const pending = e.clue === null && e.skip === null;
-                const cls = active ? 'now' : pending ? 'todo' : e.skip ? 'skipped' : 'done';
-                return (
-                  <li key={e.playerId} className={cls} aria-current={active ? 'step' : undefined}>
-                    <span className="clue-n">{n + 1}</span>
-                    <Animal id={e.animal} size={32} />
-                    <span className="clue-who">{e.name}</span>
-                    <span className="clue-text">
-                      {e.clue !== null ? e.clue : e.skip ? CLUE_SKIP_LABEL[e.skip] : active ? 'Joue en ce moment…' : 'À venir'}
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-            )}
-          </details>
-        );
-      })}
+    <section className="panel clue-history" aria-label="Carnet d’indices">
+      <h3>Carnet d’indices</h3>
+      <div className="clue-scroll">
+        {log.length === 0 && <p className="muted">Aucun indice pour l’instant.</p>}
+        {[...log.keys()].reverse().map((i) => {
+          const r = log[i];
+          const current = i === latest;
+          return (
+            <details key={`${r.round}-${i}`} open={current} className="clue-round">
+              <summary>
+                Manche {r.round}{r.debriefOnly ? ' — débrief et vote' : ''}
+                {current && state.phase !== 'words' ? ' · en cours' : ''}
+              </summary>
+              {r.debriefOnly ? (
+                <p className="muted">Débrief et vote uniquement — aucun indice prévu</p>
+              ) : (
+                <ol className="clue-list">
+                  {r.entries.map((e, n) => {
+                    const active = current && live && n === state.currentIdx;
+                    const pending = e.clue === null && e.skip === null;
+                    const cls = active ? 'now' : pending ? 'todo' : e.skip ? 'skipped' : 'done';
+                    return (
+                      <li key={e.playerId} className={cls} aria-current={active ? 'step' : undefined}>
+                        <span className="clue-n">{n + 1}</span>
+                        <Animal id={e.animal} size={30} />
+                        <span className="clue-who">{e.name}</span>
+                        <span className={e.clue !== null ? 'clue-text' : 'clue-text clue-state'}>
+                          {e.clue !== null ? e.clue : e.skip ? CLUE_SKIP_SHORT[e.skip] : active ? 'En cours' : 'À venir'}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </details>
+          );
+        })}
+      </div>
     </section>
   );
 }
@@ -516,18 +609,75 @@ export function DebriefOnlyNote({ state }: { state: ClientState }) {
   return <p className="callout" role="status">Manche {state.round} — Débrief et vote uniquement</p>;
 }
 
+export type GameTab = 'camp' | 'clues' | 'players';
+const TABS: [GameTab, string][] = [['camp', 'Camp'], ['clues', 'Indices'], ['players', 'Joueurs']];
+
+interface GameLayoutProps {
+  /** Identité, salon, manche, accès à la carte (PC : colonne droite ; téléphone : bandeau du haut). */
+  profile: ReactNode;
+  /** Panneau d’action (PC : haut de la colonne gauche ; téléphone : zone fixée en bas). */
+  main: ReactNode;
+  camp: ReactNode;
+  /** Carnet d’indices. */
+  history: ReactNode;
+  /** Grille « Joueurs » (téléphone uniquement). */
+  roster?: ReactNode;
+  /** Bloc complémentaire (liste organisateur) : PC colonne droite, téléphone onglet « Joueurs ». */
+  side?: ReactNode;
+  /** Clé de la phase où ce joueur doit choisir une cible (null sinon) : ouvre « Joueurs » une seule fois à l’entrée. */
+  autoTab?: string | null;
+}
+
 /**
  * Écran de partie : une seule instance de chaque bloc, disposition par CSS (grille).
- * PC : interactions + historique à gauche (défilement propre), camp à droite.
- * Étroit : interactions, camp, barre de vote, puis historique.
+ * PC : colonne gauche (action compacte + camp), colonne droite (profil + carnet). Téléphone : bandeau,
+ * onglets Camp / Indices / Joueurs (vues locales, aucune action serveur) et zone d’action en bas.
  */
-export function GameLayout({ main, camp, dock, history }: { main: ReactNode; camp: ReactNode; dock?: ReactNode; history?: ReactNode }) {
+export function GameLayout({ profile, main, camp, history, roster, side, autoTab }: GameLayoutProps) {
+  const [tab, setTab] = useState<GameTab>('camp');
+  useEffect(() => {
+    if (autoTab) setTab('players');
+  }, [autoTab]);
+  const onKey = (e: React.KeyboardEvent) => {
+    const i = TABS.findIndex(([id]) => id === tab);
+    const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    const t = TABS[(next + TABS.length) % TABS.length][0];
+    setTab(t);
+    document.getElementById(`tab-${t}`)?.focus();
+  };
   return (
-    <div className="game-grid">
-      <div className="game-main">{main}</div>
-      <div className="game-camp">{camp}</div>
-      {dock && <div className="game-dock">{dock}</div>}
-      <div className="game-history">{history}</div>
+    <div className="game-grid" data-tab={tab}>
+      <div className="game-tabs" role="tablist" aria-label="Vues de la partie" onKeyDown={onKey}>
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`tab-${id}`}
+            aria-selected={tab === id}
+            aria-controls={`panel-${id}`}
+            tabIndex={tab === id ? 0 : -1}
+            className={`game-tab ${tab === id ? 'on' : ''}`}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="game-left">
+        <div className="game-main">{main}</div>
+        <div className="game-camp" id="panel-camp" data-panel="camp" role="tabpanel" aria-labelledby="tab-camp">{camp}</div>
+      </div>
+      <div className="game-right">
+        <div className="game-profile">{profile}</div>
+        <div className="game-history" id="panel-clues" data-panel="clues" role="tabpanel" aria-labelledby="tab-clues">{history}</div>
+        <div className="game-players" id="panel-players" data-panel="players" role="tabpanel" aria-labelledby="tab-players">
+          <div className="game-roster">{roster}</div>
+          {side && <div className="game-side">{side}</div>}
+        </div>
+      </div>
     </div>
   );
 }
