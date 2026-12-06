@@ -1143,3 +1143,119 @@ describe('manche « débrief et vote uniquement »', () => {
     expect(v.me!.word).toBe(g.alive()[0].word);
   });
 });
+
+describe('garder ou changer les mots (manche normale)', () => {
+  const between = () => {
+    const ctx = setup(8, 2);
+    toVote(ctx.g); // mots « Plage » (civils) / « Désert » (imposteurs)
+    ctx.g.closeVote();
+    expect(ctx.g.phase).toBe('words');
+    return ctx;
+  };
+  it('première manche : saisie obligatoire, aucune paire à réutiliser', () => {
+    const { g } = setup(8, 2);
+    expect(g.reuseWords().ok).toBe(false);
+    expect(g.reusableWords()).toBeNull();
+    expect(g.setWords('', 'B').ok).toBe(false);
+    expect(g.phase).toBe('words');
+  });
+  it('garder : paire relue côté serveur, sans inversion, rôles et manche inchangés', () => {
+    const { g } = between();
+    expect(g.reusableWords()).toEqual({ civil: 'Plage', impostor: 'Désert' });
+    const roles = g.players.map((p) => [p.role, p.alive]);
+    expect(g.reuseWords(2).ok).toBe(true);
+    expect(g.round).toBe(2);
+    expect(g.phase).toBe('discovery'); // pas de nouveau mélange
+    expect(g.rolesRevealed).toBe(true);
+    expect(g.players.map((p) => [p.role, p.alive])).toEqual(roles);
+    for (const p of g.players) expect(p.word).toBe(p.role === 'civil' ? 'Plage' : 'Désert');
+    expect(g.history.map((h) => [h.round, h.civil, h.impostor])).toEqual([[1, 'Plage', 'Désert'], [2, 'Plage', 'Désert']]);
+    expect(g.order).toHaveLength(g.alive().length);
+  });
+  it('la manche réutilisée démarre les indices du lot 1', () => {
+    const { g, advance } = between();
+    g.reuseWords();
+    advance(DISCOVERY_MS + 1);
+    g.tick();
+    expect(g.phase).toBe('clues');
+    expect(g.submitClue(g.order[0], 0, 'ok').ok).toBe(true);
+    expect(g.clueLog.at(-1)!.round).toBe(2);
+  });
+  it('lancement unique et commandes périmées', () => {
+    const { g } = between();
+    expect(g.reuseWords(1).ok).toBe(false);
+    expect(g.reuseWords(2).ok).toBe(true);
+    const dl = g.deadline;
+    expect(g.reuseWords(2).ok).toBe(false);
+    expect(g.setWords('X', 'Y').ok).toBe(false);
+    expect(g.deadline).toBe(dl);
+    expect(g.history).toHaveLength(2);
+    expect(g.clueLog.filter((r) => r.round === 2)).toHaveLength(1);
+  });
+  it('changer : saisie invalide ou abandonnée ne touche pas la paire active ; anciennes manches intactes', () => {
+    const { g } = between();
+    expect(g.setWords('Plage', 'plage').ok).toBe(false);
+    expect(g.setWords('', 'Z').ok).toBe(false);
+    expect(g.reusableWords()).toEqual({ civil: 'Plage', impostor: 'Désert' });
+    expect(g.setWords('Chat', 'Chien').ok).toBe(true);
+    expect(g.history.map((h) => [h.round, h.civil, h.impostor])).toEqual([[1, 'Plage', 'Désert'], [2, 'Chat', 'Chien']]);
+    for (const p of g.players) expect(p.word).toBe(p.role === 'civil' ? 'Chat' : 'Chien');
+  });
+  it('après une manche changée puis terminée, la nouvelle paire devient la paire active', () => {
+    const { g } = between();
+    g.setWords('Chat', 'Chien');
+    g.phase = 'vote';
+    g.closeVote();
+    expect(g.phase).toBe('words');
+    expect(g.reusableWords()).toEqual({ civil: 'Chat', impostor: 'Chien' });
+  });
+  it('après une ou plusieurs manches « débrief et vote », la paire reste réutilisable', () => {
+    const { g } = between();
+    g.startDebriefRound();
+    g.skipDebrief();
+    g.closeVote();
+    expect(g.phase).toBe('words');
+    g.startDebriefRound();
+    g.skipDebrief();
+    g.closeVote();
+    expect(g.round).toBe(4);
+    expect(g.reusableWords()).toEqual({ civil: 'Plage', impostor: 'Désert' });
+    expect(g.reuseWords(4).ok).toBe(true);
+    expect(g.history.map((h) => h.round)).toEqual([1, 4]); // les manches sans indices n'ajoutent rien
+    for (const p of g.players) expect(p.word).toBe(p.role === 'civil' ? 'Plage' : 'Désert');
+  });
+  it('refusé après une victoire, hors préparation, et après interruption', () => {
+    const { g } = setup(5, 1);
+    civilsWin(g);
+    expect(g.reuseWords().ok).toBe(false);
+    const h = between();
+    h.g.interrupt();
+    expect(h.g.reuseWords().ok).toBe(false);
+    const c = setup(8, 2);
+    c.g.setWords('A', 'B');
+    expect(c.g.reuseWords().ok).toBe(false); // mélange
+  });
+  it('nouvelle partie : la paire de la partie passée est effacée', () => {
+    const { g } = between();
+    g.interrupt();
+    g.newGame();
+    expect(g.reusableWords()).toBeNull();
+    g.start();
+    expect(g.reuseWords().ok).toBe(false);
+    expect(viewFor(g, { kind: 'host' }, 0).host!.reusableWords).toBeNull();
+    expect(g.setWords('N1', 'N2').ok).toBe(true);
+    expect(g.phase).toBe('shuffle'); // premier round : mélange initial rejoué
+  });
+  it('confidentialité : la paire réutilisable n’est visible que de l’organisateur', () => {
+    const { g } = between();
+    const civ = g.aliveCivils()[0];
+    const host = viewFor(g, { kind: 'host' }, 0);
+    expect(host.host!.reusableWords).toEqual({ civil: 'Plage', impostor: 'Désert' });
+    for (const who of [{ kind: 'visitor' as const }, { kind: 'player' as const, id: civ.id }]) {
+      const json = JSON.stringify(viewFor(g, who, 0));
+      expect(json).not.toMatch(/Plage|Désert|reusableWords/);
+    }
+    g.reuseWords();
+    expect(JSON.stringify(viewFor(g, { kind: 'visitor' }, 0).clueLog)).not.toMatch(/Plage|Désert/);
+  });
+});

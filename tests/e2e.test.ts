@@ -353,6 +353,67 @@ describe('débrief et vote uniquement, interruption (sockets)', () => {
     const lobby = await until(host, (s) => s.phase === 'lobby');
     expect(lobby.players).toHaveLength(4);
     expect(lobby.endReason).toBeNull();
+    expect(lobby.maxPlayers).toBe(4);
+    expect(lobby.host!.roles).toEqual({}); // aucun rôle redistribué
+    expect(lobby.clueLog).toEqual([]);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(host.state!.phase).toBe('lobby'); // pas de relance automatique
+    expect((await act(host, { type: 'setSettings', maxPlayers: 5, impostors: 1 })).ok).toBe(true);
+    expect((await act(host, { type: 'start' })).ok).toBe(true);
+    await until(host, (s) => s.phase === 'words' && s.gameIndex === lobby.gameIndex);
+    [host, back, ...ps].forEach((c) => c.s.disconnect());
+  }, 30000);
+});
+
+describe('garder les mêmes mots (sockets)', () => {
+  it('droits, paire privée, lancement unique, reconnexion, puis indices', async () => {
+    const host = connect();
+    const created = await emit<{ code: string; adminToken: string }>(host.s, 'room:create', { maxPlayers: 4, impostors: 1 });
+    await emit(host.s, 'session:resume', { code: created.code, adminToken: created.adminToken });
+    const ps: Client[] = [];
+    for (let i = 0; i < 4; i++) {
+      const c = connect();
+      await emit(c.s, 'session:resume', { code: created.code });
+      c.token = (await emit<{ token: string }>(c.s, 'player:join', { name: `K${i}`, animal: ANIMAL[i] })).token;
+      ps.push(c);
+    }
+    const act = (c: Client, m: Record<string, unknown>) => emit<{ ok: boolean }>(c.s, 'act', m);
+    await act(host, { type: 'start' });
+    await until(host, (s) => s.phase === 'words');
+    expect((await act(host, { type: 'keepWords' })).ok).toBe(false); // première manche : saisie obligatoire
+    await act(host, { type: 'setWords', civil: 'SOLEIL', impostor: 'LUNE' });
+    await until(host, (s) => s.phase === 'clues');
+    while (host.state!.phase === 'clues') { await act(host, { type: 'nextPlayer' }); await new Promise((r) => setTimeout(r, 30)); }
+    await until(host, (s) => s.phase === 'victim');
+    const imp = ps.find((c) => c.state!.me!.role === 'impostor')!;
+    const civ = ps.find((c) => c.state!.me!.role === 'civil')!;
+    await act(imp, { type: 'pickVictim', targetId: civ.state!.me!.id });
+    await act(imp, { type: 'confirmVictim' });
+    await act(host, { type: 'skipDebrief' });
+    await until(host, (s) => s.phase === 'vote');
+    await act(host, { type: 'closeVote' });
+    const w = await until(host, (s) => s.phase === 'words' && s.round === 2);
+    expect(w.host!.reusableWords).toEqual({ civil: 'SOLEIL', impostor: 'LUNE' });
+    expect(JSON.stringify(ps[0].state)).not.toMatch(/reusableWords/);
+    expect((await act(ps[0], { type: 'keepWords', round: 2 })).ok).toBe(false);
+    expect((await act(host, { type: 'keepWords', round: 1 })).ok).toBe(false);
+    // la préparation n'a rien lancé : reconnexion, même état, pas de chrono
+    const back = connect();
+    await emit(back.s, 'session:resume', { code: created.code, playerToken: ps[1].token });
+    const b = await until(back, (s) => s.viewer === 'player');
+    expect(b.phase).toBe('words');
+    expect(b.deadline).toBeNull();
+    expect((await act(host, { type: 'keepWords', round: 2 })).ok).toBe(true);
+    expect((await act(host, { type: 'keepWords', round: 2 })).ok).toBe(false); // double lancement
+    const d = await until(host, (s) => s.phase === 'discovery');
+    expect(d.round).toBe(2);
+    expect(d.host!.currentWords).toEqual({ civil: 'SOLEIL', impostor: 'LUNE' });
+    await until(host, (s) => s.phase === 'clues');
+    for (const c of ps) {
+      const me = c.state!.me!;
+      expect(me.word).toBe(me.role === 'civil' ? 'SOLEIL' : 'LUNE');
+    }
+    expect(JSON.stringify(host.state!.clueLog)).not.toMatch(/SOLEIL|LUNE/);
     [host, back, ...ps].forEach((c) => c.s.disconnect());
   }, 30000);
 });

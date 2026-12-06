@@ -98,6 +98,7 @@ export function viewFor(g: Game, who: Identity, now: number): ClientState {
       roles,
       words,
       currentWords: g.currentWords,
+      reusableWords: g.reusableWords(),
       victimPicks: g.phase === 'victim' ? picks : {},
       victim:
         g.phase === 'victim'

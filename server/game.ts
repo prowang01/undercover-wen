@@ -241,6 +241,29 @@ export class Game {
     const impostor = cleanText(impostorRaw, 40);
     if (!civil || !impostor) return fail('Les deux mots sont requis.');
     if (civil.toLowerCase() === impostor.toLowerCase()) return fail('Les deux mots doivent différer.');
+    return this.launchRound(civil, impostor);
+  }
+
+  /**
+   * « Garder les mêmes mots » : la paire est relue depuis l'état serveur (jamais depuis le client),
+   * mot des civils → civils, mot des imposteurs → imposteurs. Même transition que `setWords`.
+   * `expectedRound` écarte une commande périmée ; la garde de phase empêche un double lancement.
+   */
+  reuseWords(expectedRound?: number): ActionResult {
+    if (expectedRound !== undefined && expectedRound !== this.round) return fail('Cette manche n’est plus d’actualité.');
+    if (this.phase !== 'words') return fail('Ce n’est pas le moment de distribuer les mots.');
+    if (!this.canDebriefOnly()) return fail('Aucune paire de mots à réutiliser.');
+    const w = this.lastWords!;
+    return this.launchRound(w.civil, w.impostor);
+  }
+
+  /** Paire active de la partie (organisateur uniquement, entre deux manches). */
+  reusableWords(): { civil: string; impostor: string } | null {
+    return this.canDebriefOnly() ? this.lastWords : null;
+  }
+
+  /** Distribution commune aux deux chemins : numéro de manche inchangé, rôles inchangés. */
+  private launchRound(civil: string, impostor: string): ActionResult {
     this.currentWords = { civil, impostor };
     this.history.push({ round: this.round, civil, impostor });
     for (const p of this.players) p.word = p.role === 'civil' ? civil : impostor;

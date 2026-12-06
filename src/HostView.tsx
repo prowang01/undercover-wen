@@ -17,10 +17,14 @@ export function HostView({ state, now, act, adminLink }: Props) {
   const [err, setErr] = useState('');
   const [civil, setCivil] = useState('');
   const [impostor, setImpostor] = useState('');
-  const [confirmRestart, setConfirmRestart] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [normalFor, setNormalFor] = useState(0); // manche pour laquelle « Manche normale » a été choisie
   const [pending, setPending] = useState(false);
+  // Choix des mots (local à la préparation, rien n'est lancé tant que « Lancer le round » n'est pas cliqué).
+  const [wordsChoice, setWordsChoice] = useState<{ round: number; mode: 'keep' | 'change' } | null>(null);
+  const choice = wordsChoice?.round === state.round ? wordsChoice.mode : null;
+  const reusable = host.reusableWords;
+  const askWords = state.phase === 'words' && state.canDebriefOnly && normalFor === state.round && !!reusable && !choice;
   const byId = (id: string) => state.players.find((p) => p.id === id);
   const activeId = state.phase === 'clues' ? state.order[state.currentIdx] : null;
 
@@ -81,17 +85,6 @@ export function HostView({ state, now, act, adminLink }: Props) {
                 </div>
               </>
             )}
-            {!confirmRestart ? (
-              <button className="btn btn-ghost" onClick={() => setConfirmRestart(true)}>Recommencer la partie…</button>
-            ) : (
-              <>
-                <p className="error">Remettre la partie à zéro ? Rôles, mots, votes et éliminations seront effacés ; les joueurs restent dans le salon.</p>
-                <div className="btn-row">
-                  <button className="btn btn-primary" onClick={async () => { await run('restartGame'); setConfirmRestart(false); }}>Oui, recommencer</button>
-                  <button className="btn btn-ghost" onClick={() => setConfirmRestart(false)}>Annuler</button>
-                </div>
-              </>
-            )}
           </div>
         )}
       </details>
@@ -143,7 +136,38 @@ export function HostView({ state, now, act, adminLink }: Props) {
             </>
           )}
 
-          {state.phase === 'words' && !(state.canDebriefOnly && normalFor !== state.round) && (
+          {askWords && reusable && (
+            <>
+              <h3>Manche {state.round} : mots</h3>
+              <p><strong>Mot des civils :</strong> {reusable.civil}<br /><strong>Mot des imposteurs :</strong> {reusable.impostor}</p>
+              <div className="btn-row">
+                <button className="btn btn-primary big" onClick={() => setWordsChoice({ round: state.round, mode: 'keep' })}>Garder les mêmes mots</button>
+                <button className="btn big" onClick={() => setWordsChoice({ round: state.round, mode: 'change' })}>Changer les mots</button>
+              </div>
+            </>
+          )}
+
+          {state.phase === 'words' && choice === 'keep' && reusable && (
+            <>
+              <h3>Manche {state.round} : mêmes mots</h3>
+              <p><strong>Mot des civils :</strong> {reusable.civil}<br /><strong>Mot des imposteurs :</strong> {reusable.impostor}</p>
+              <p className="muted">Rôles, coéquipiers et éliminations inchangés. Rien n’est distribué avant « Lancer le round ».</p>
+              <button
+                className="btn btn-primary big"
+                disabled={pending}
+                onClick={async () => {
+                  setPending(true);
+                  await run('keepWords', { round: state.round });
+                  setPending(false);
+                }}
+              >
+                Lancer le round
+              </button>
+              <button className="btn btn-ghost" onClick={() => setWordsChoice(null)}>Retour au choix des mots</button>
+            </>
+          )}
+
+          {state.phase === 'words' && choice !== 'keep' && !askWords && !(state.canDebriefOnly && normalFor !== state.round) && (
             <>
               <h3>Round {state.round} : nouveaux mots</h3>
               <p className="muted">
@@ -170,6 +194,9 @@ export function HostView({ state, now, act, adminLink }: Props) {
               >
                 Lancer le round
               </button>
+              {choice === 'change' && (
+                <button className="btn btn-ghost" onClick={() => setWordsChoice(null)}>Retour au choix des mots</button>
+              )}
             </>
           )}
 
@@ -198,7 +225,7 @@ export function HostView({ state, now, act, adminLink }: Props) {
                   Passer au choix des imposteurs
                 </button>
               ) : (
-                <button className="btn" onClick={() => run('nextPlayer', { index: state.currentIdx })}>
+                <button className="btn btn-primary big" onClick={() => run('nextPlayer', { index: state.currentIdx })}>
                   Passer le tour de {activeName}
                 </button>
               )}

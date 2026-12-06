@@ -113,6 +113,8 @@ export interface ClientState {
     roles: Record<string, Role>;
     words: Record<string, string | null>;
     currentWords: { civil: string; impostor: string } | null;
+    /** Paire active réutilisable entre deux manches (organisateur seul). */
+    reusableWords: { civil: string; impostor: string } | null;
     victimPicks: Record<string, string | null>;
     victim?: VictimState;
   };

@@ -38,6 +38,12 @@
 - « Terminer la partie » (confirmation, fin `interrupted` sans gagnant, gardée par `gameIndex`) ; manche « Débrief et vote uniquement » entre deux manches (mêmes rôles/mots/éliminations, entrée directe en débrief, vote et victoire existants, historique « aucun indice prévu »).
 - Tests : 101 (dont interruption depuis chaque phase, invalidation des chronos, nouvelle partie, lancement unique, débrief→vote par expiration et commande, victoire sans vote additionnel) + 1 parcours sockets. Vérification navigateur non réalisée (aucun outil navigateur).
 
+## Ajustements lot 2
+- « Passer le tour de X » : bouton principal pleine largeur (`btn btn-primary big`). « Recommencer la partie » retiré de l'interface : parcours Terminer la partie → fin → Nouvelle partie → salon (remise à zéro serveur conservée, partagée).
+
+## Itération « lot 3 : garder ou changer les mots »
+- `reuseWords` (paire relue côté serveur, mêmes transitions que `setWords`), `host.reusableWords` (organisateur seul), choix « Garder / Changer » avec récapitulatif et retour. 112 tests (dont 10 cas ciblés + 1 parcours sockets). Navigateur non vérifié (aucun outil).
+
 ## Non fait / à faire
 - **Déploiement réel** : aucun accès hébergeur dans cet environnement (pas de CLI/identifiants). Étapes dans le README.
 - Test avec de vrais joueurs sur téléphones et réseaux variés (à faire avant la soirée).

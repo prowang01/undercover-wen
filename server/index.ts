@@ -95,6 +95,8 @@ function handleAct(g: Game, who: Identity, msg: Record<string, unknown>): Action
         return g.newGame();
       case 'interrupt':
         return g.interrupt(Number.isInteger(msg.gameIndex) ? (msg.gameIndex as number) : undefined);
+      case 'keepWords':
+        return g.reuseWords(Number.isInteger(msg.round) ? (msg.round as number) : undefined);
       case 'startDebrief':
         return g.startDebriefRound(Number.isInteger(msg.round) ? (msg.round as number) : undefined);
       case 'restartGame':
