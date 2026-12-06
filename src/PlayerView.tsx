@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
 import type { ActionResult, ClientState, PublicPlayer } from '../shared/types';
 import { ANIMALS } from '../shared/animals';
 import { Animal } from './animals';
 import { Lobby } from './Lobby';
 import { removeToken, emitAck } from './socket';
-import { AnnouncementBanner, Camp, RosterGrid, ClueForm, GameLayout, ClueHistory, Countdown, DebriefOnlyNote, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+import { AnnouncementBanner, GameLayout, Countdown, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+import { Camp, RosterGrid } from './camp';
+import { SecretCard } from './SecretCard';
+import { ClueForm, ClueHistory, DebriefOnlyNote, CurrentSpeaker, ORDER_PHASES } from './clues';
 
 interface Props {
   state: ClientState;
@@ -29,8 +31,12 @@ function JoinForm({ state, join }: { state: ClientState; join: Props['join'] }) 
     return (
       <div className="panel center">
         <h2>Partie déjà commencée</h2>
-        <p>Cette partie a déjà commencé : plus personne ne peut la rejoindre. Si tu y participais, rouvre le lien depuis le même navigateur.</p>
-        <a className="btn" href="/">Retour à l’accueil</a>
+        <p>
+          Cette partie a déjà commencé : plus personne ne peut la rejoindre. Si tu y participais, rouvre le lien depuis le même navigateur.
+        </p>
+        <a className="btn" href="/">
+          Retour à l’accueil
+        </a>
       </div>
     );
   }
@@ -39,7 +45,9 @@ function JoinForm({ state, join }: { state: ClientState; join: Props['join'] }) 
       <div className="panel center">
         <h2>Salon complet</h2>
         <p>Les {state.maxPlayers} places de ce salon sont prises.</p>
-        <a className="btn" href="/">Retour à l’accueil</a>
+        <a className="btn" href="/">
+          Retour à l’accueil
+        </a>
       </div>
     );
   }
@@ -56,15 +64,11 @@ function JoinForm({ state, join }: { state: ClientState; join: Props['join'] }) 
       <h2>Rejoindre le salon {state.code}</h2>
       <label className="field">
         <span>Ton pseudo</span>
-        <input
-          value={name}
-          maxLength={20}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Ex. Wen"
-          autoComplete="off"
-        />
+        <input value={name} maxLength={20} onChange={(e) => setName(e.target.value)} placeholder="Ex. Wen" autoComplete="off" />
       </label>
-      <p className="muted">Choisis ton animal ({state.players.length} / {state.maxPlayers} joueurs au camp) :</p>
+      <p className="muted">
+        Choisis ton animal ({state.players.length} / {state.maxPlayers} joueurs au camp) :
+      </p>
       <div className="animal-grid">
         {ANIMALS.map((a) => {
           const taken = state.takenAnimals.includes(a.id);
@@ -102,8 +106,10 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
   // Sélection provisoire du vote collectif : locale, ce n'est PAS un vote enregistré.
   const [sel, setSel] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: la sélection repart de zéro à chaque changement de phase, de manche ou d'étape
   useEffect(() => setSel(undefined), [phase, round, state.voteStage]);
   // Découverte : la carte s'affiche d'elle-même (10 s), puis se range au début des indices ; elle reste consultable via « Ma carte ».
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `round` relance l'effet à chaque nouvelle manche même si la phase est identique
   useEffect(() => {
     if (phase === 'discovery') {
       autoOpened.current = true;
@@ -222,9 +228,13 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
         />
       </div>
       <div className="profile-meta">
-        <span>Salon <b className="room">{state.code}</b></span>
+        <span>
+          Salon <b className="room">{state.code}</b>
+        </span>
         {state.round > 0 && state.phase !== 'ended' && <span>Manche {state.round}</span>}
-        <span className="host-on"><span className={`dot ${state.hostConnected ? 'on' : ''}`} aria-hidden /> Orga {state.hostConnected ? 'connecté' : 'absent'}</span>
+        <span className="host-on">
+          <span className={`dot ${state.hostConnected ? 'on' : ''}`} aria-hidden /> Orga {state.hostConnected ? 'connecté' : 'absent'}
+        </span>
       </div>
     </section>
   );
@@ -234,10 +244,30 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
       <div className="act-head">
         <h2>
           {PHASE_LABEL[state.phase]}
-          {state.round > 0 && state.phase !== 'ended' && state.phase !== 'shuffle' ? <span className="act-round"> · Manche {state.round}</span> : null}
+          {state.round > 0 && state.phase !== 'ended' && state.phase !== 'shuffle' ? (
+            <span className="act-round"> · Manche {state.round}</span>
+          ) : null}
         </h2>
-        {(state.phase === 'discovery' || state.phase === 'clues' || state.phase === 'victim' || state.phase === 'debrief' || state.phase === 'vote') && (
-          <Countdown deadline={state.deadline} now={now} total={state.phase === 'vote' ? 15000 : state.phase === 'discovery' ? 10000 : state.phase === 'victim' ? 30000 : state.phase === 'clues' ? state.turnMs : undefined} />
+        {(state.phase === 'discovery' ||
+          state.phase === 'clues' ||
+          state.phase === 'victim' ||
+          state.phase === 'debrief' ||
+          state.phase === 'vote') && (
+          <Countdown
+            deadline={state.deadline}
+            now={now}
+            total={
+              state.phase === 'vote'
+                ? 15000
+                : state.phase === 'discovery'
+                  ? 10000
+                  : state.phase === 'victim'
+                    ? 30000
+                    : state.phase === 'clues'
+                      ? state.turnMs
+                      : undefined
+            }
+          />
         )}
       </div>
 
@@ -263,7 +293,9 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
       {state.phase === 'victim' &&
         (isImpostor && me.alive && vs ? (
           <>
-            <p><strong>Choisissez tous le même civil</strong> (camp ou onglet « Joueurs »).</p>
+            <p>
+              <strong>Choisissez tous le même civil</strong> (camp ou onglet « Joueurs »).
+            </p>
             <ul className="teampicks">
               {Object.entries(me.teamPicks).map(([id, target]) => (
                 <li key={id}>
@@ -292,9 +324,12 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
         (me.alive ? (
           <>
             <p>
-              {state.voteStage === 2 ? 'Second tour entre ex æquo : touche' : 'Touche'} un survivant pour le sélectionner,
-              puis confirme. Ton choix reste privé jusqu’au dépouillement.
-              <span className="muted"> {state.ballots.cast}/{state.ballots.total} votes confirmés.</span>
+              {state.voteStage === 2 ? 'Second tour entre ex æquo : touche' : 'Touche'} un survivant pour le sélectionner, puis confirme.
+              Ton choix reste privé jusqu’au dépouillement.
+              <span className="muted">
+                {' '}
+                {state.ballots.cast}/{state.ballots.total} votes confirmés.
+              </span>
             </p>
             {voteControls}
           </>
@@ -323,7 +358,12 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
     votedIds: state.votedIds,
     order: ORDER_PHASES.includes(state.phase) ? state.order : undefined,
     tag: (p: PublicPlayer) => {
-      if (vs && p.alive && pickable?.includes(p.id)) return <b className="count">{vs.tally[p.id] ?? 0}/{vs.total}</b>;
+      if (vs && p.alive && pickable?.includes(p.id))
+        return (
+          <b className="count">
+            {vs.tally[p.id] ?? 0}/{vs.total}
+          </b>
+        );
       if (p.revealedRole) return <span className={`rolechip ${p.revealedRole}`}>{roleLabel(p.revealedRole)}</span>;
       if (me.teammates.includes(p.id)) return <b className="mate">coéquipier</b>;
       if (p.id === me.id) return 'toi';
@@ -335,166 +375,15 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
     <GameLayout
       profile={profile}
       main={main}
-      camp={<section className="camp-wrap"><Camp {...seatProps} /></section>}
+      camp={
+        <section className="camp-wrap">
+          <Camp {...seatProps} />
+        </section>
+      }
       roster={<RosterGrid {...seatProps} />}
       history={<ClueHistory state={state} />}
       autoTab={pickable && onPick ? `${phase}-${round}-${state.voteStage}` : null}
     />
-  );
-}
-
-/** Bouton « Ma carte » + fenêtre modale. La carte n'est accessible qu'une fois le rôle communiqué par le serveur. */
-function SecretCard({ state, open, startRevealed, onOpen, onClose }: { state: ClientState; open: boolean; startRevealed: boolean; onOpen: () => void; onClose: () => void }) {
-  const me = state.me!;
-  const btn = useRef<HTMLButtonElement>(null);
-  const available = !!me.role;
-  return (
-    <>
-      <button
-        ref={btn}
-        type="button"
-        className="btn btn-primary card-btn"
-        disabled={!available}
-        title={available ? undefined : 'Disponible après la distribution des rôles'}
-        aria-haspopup="dialog"
-        onClick={onOpen}
-      >
-        Ma carte
-      </button>
-      {open && available && <CardModal state={state} startRevealed={startRevealed} onClose={onClose} returnFocus={btn} />}
-    </>
-  );
-}
-
-/** Taille du mot selon sa longueur (le texte reste entier et passe à la ligne). */
-function wordSize(w: string) {
-  const len = [...w].length;
-  return len <= 8 ? 'w-xl' : len <= 12 ? 'w-l' : len <= 18 ? 'w-m' : 'w-s';
-}
-
-/** Fond de carte local : WebP, puis PNG d’origine, puis rien (le fond sombre du CSS reste lisible). */
-function CardArt({ name }: { name: string }) {
-  const [stage, setStage] = useState(0);
-  if (stage > 1) return null;
-  return (
-    <img
-      className="card-art"
-      alt=""
-      draggable={false}
-      decoding="async"
-      src={stage === 0 ? `/assets/wen-cards/web/${name}.webp` : `/assets/wen-cards/${name}.png`}
-      onError={() => setStage((s) => s + 1)}
-    />
-  );
-}
-
-function CardModal({ state, startRevealed, onClose, returnFocus }: { state: ClientState; startRevealed: boolean; onClose: () => void; returnFocus: RefObject<HTMLButtonElement | null> }) {
-  const me = state.me!;
-  const mePub = state.players.find((p) => p.id === me.id)!;
-  const [revealed, setRevealed] = useState(startRevealed);
-  const dialog = useRef<HTMLDivElement>(null);
-  const closeBtn = useRef<HTMLButtonElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  // Focus : entrée sur la croix, piège clavier dans la fenêtre, fond inerte, retour au bouton à la fermeture.
-  useEffect(() => {
-    const app = document.querySelector('.app');
-    app?.setAttribute('inert', '');
-    closeBtn.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeRef.current();
-      } else if (e.key === 'Tab' && dialog.current) {
-        const items = [...dialog.current.querySelectorAll<HTMLElement>('button:not([disabled])')];
-        if (items.length === 0) return;
-        const first = items[0];
-        const last = items[items.length - 1];
-        const cur = document.activeElement as HTMLElement | null;
-        if (!cur || !dialog.current.contains(cur)) {
-          e.preventDefault();
-          first.focus();
-        } else if (e.shiftKey && cur === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && cur === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    const back = returnFocus.current;
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      app?.removeAttribute('inert');
-      back?.focus();
-    };
-  }, [returnFocus]);
-
-  const mates = me.teammates.map((id) => state.players.find((p) => p.id === id)).filter((p): p is PublicPlayer => !!p);
-  const roleText = me.role === 'civil' ? 'CIVIL' : 'IMPOSTEUR';
-  return createPortal(
-    <div className="card-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="card-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="card-title">
-        <div className="card-top">
-          <h2 id="card-title">Ta carte secrète</h2>
-          <button ref={closeBtn} type="button" className="card-close" aria-label="Fermer la carte" onClick={onClose}>×</button>
-        </div>
-        <div className={`card3d ${revealed ? 'revealed' : ''}`} onClick={() => setRevealed((r) => !r)}>
-          <div className="card-inner">
-            <div className="card-face face-front" aria-hidden={revealed}>
-              <span className="card-fallback" aria-hidden>UNDERCOVER WEN</span>
-              <CardArt name="card-back" />
-              <span className="sr-only">Dos de la carte. Touche la carte pour la retourner.</span>
-            </div>
-            <div className={`card-face face-back ${me.role}`} aria-hidden={!revealed}>
-              <CardArt name={me.role === 'impostor' ? 'card-impostor' : 'card-civil'} />
-              <div className={`card-role ${me.role}`}>{roleText}</div>
-              <div className="card-avatar">
-                <Animal id={mePub.animal} size={100} className="bare" />
-              </div>
-              <div className="card-wordlabel">TON MOT</div>
-              <div className="card-wordbox">
-                {me.word ? (
-                  <div className={`card-word ${wordSize(me.word)}`}>{me.word}</div>
-                ) : (
-                  <div className="card-word-wait">Mot du prochain round à venir…</div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-        {revealed && me.role === 'impostor' && (
-          <div className="card-mates-panel">
-            {mates.length === 0 ? (
-              <p className="card-alone">Tu es le seul imposteur</p>
-            ) : (
-              <>
-                <h3>Coéquipiers</h3>
-                <ul className="mates-list">
-                  {mates.map((m) => (
-                    <li key={m.id} className={m.alive ? '' : 'dead'}>
-                      <Animal id={m.animal} size={32} eliminated={!m.alive} connected={m.connected} />
-                      <span className="mate-name">{m.name}</span>
-                      <small>{m.alive ? 'en vie' : 'éliminé·e'}</small>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-        )}
-        <button type="button" className="btn card-flip" aria-pressed={revealed} onClick={() => setRevealed((r) => !r)}>
-          {revealed ? 'Cacher ma carte' : 'Retourner ma carte'}
-        </button>
-        <p className="card-note">Visible uniquement par toi</p>
-        <span className="sr-only" aria-live="polite">
-          {revealed ? `Tu es ${roleText.toLowerCase()}. Ton mot : ${me.word ?? 'à venir'}.` : ''}
-        </span>
-      </div>
-    </div>,
-    document.body,
   );
 }
 
@@ -518,9 +407,7 @@ export function EndPanel({ state }: { state: ClientState }) {
         </>
       ) : (
         <>
-          <p className={`winner ${state.winner}`}>
-            {state.winner === 'civil' ? 'Les civils gagnent !' : 'Les imposteurs gagnent !'}
-          </p>
+          <p className={`winner ${state.winner}`}>{state.winner === 'civil' ? 'Les civils gagnent !' : 'Les imposteurs gagnent !'}</p>
           <p className="center" role="status">
             {state.winner === 'civil'
               ? 'Tous les imposteurs ont été éliminés.'
@@ -534,14 +421,13 @@ export function EndPanel({ state }: { state: ClientState }) {
       <ul className="reveal">
         {state.players.map((p) => (
           <li key={p.id} className={roles[p.id]}>
-            <Animal id={p.animal} size={32} eliminated={!p.alive} connected={p.connected} /> <span className="reveal-name">{p.name}</span> {roles[p.id] ? <span className={`rolechip ${roles[p.id]}`}>{roleLabel(roles[p.id])}</span> : '?'}
+            <Animal id={p.animal} size={32} eliminated={!p.alive} connected={p.connected} /> <span className="reveal-name">{p.name}</span>{' '}
+            {roles[p.id] ? <span className={`rolechip ${roles[p.id]}`}>{roleLabel(roles[p.id])}</span> : '?'}
           </li>
         ))}
       </ul>
       {state.reveal?.history.length ? (
-        <p className="muted">
-          Mots : {state.reveal.history.map((h) => `${h.civil} / ${h.impostor}`).join(' · ')}
-        </p>
+        <p className="muted">Mots : {state.reveal.history.map((h) => `${h.civil} / ${h.impostor}`).join(' · ')}</p>
       ) : null}
     </div>
   );

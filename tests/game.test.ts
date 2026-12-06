@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Game, DEBRIEF_MS, VOTE_MS, DISCOVERY_MS, VICTIM_MS, SHUFFLE_MS } from '../server/game';
+import { Game, cleanText, DEBRIEF_MS, VOTE_MS, DISCOVERY_MS, VICTIM_MS, SHUFFLE_MS } from '../server/game';
 import { viewFor } from '../server/views';
 import { ANIMAL_IDS } from '../shared/animals';
 
@@ -258,7 +258,11 @@ describe('victime des imposteurs (unanimité)', () => {
     const hits = new Set<string>();
     for (let k = 0; k < 40; k++) {
       let t = 0;
-      const g = new Game('R', () => t, (n) => k % n);
+      const g = new Game(
+        'R',
+        () => t,
+        (n) => k % n,
+      );
       for (let i = 0; i < 6; i++) g.join(`P${i}`, ANIMAL_IDS[i]);
       g.setImpostors(2);
       g.start();
@@ -318,7 +322,6 @@ describe('victime des imposteurs (unanimité)', () => {
     g.tick();
     expect(g.players.filter((p) => !p.alive)).toHaveLength(1);
   });
-
 });
 
 describe('découverte et ordre des indices', () => {
@@ -356,7 +359,12 @@ describe('découverte et ordre des indices', () => {
     clues(g);
     const order = [...g.order];
     expect(new Set(order).size).toBe(7);
-    expect(order.sort()).toEqual(g.alive().map((p) => p.id).sort());
+    expect(order.sort()).toEqual(
+      g
+        .alive()
+        .map((p) => p.id)
+        .sort(),
+    );
     const seen: string[] = [];
     while (g.phase === 'clues') {
       if (g.currentPlayerId) seen.push(g.currentPlayerId);
@@ -394,8 +402,12 @@ describe('découverte et ordre des indices', () => {
 describe('victoire (règle unique, joueurs vivants)', () => {
   const state = (civ: number, imp: number) => {
     const { g } = setup(6, 2);
-    g.aliveCivils().slice(civ).forEach((p) => (p.alive = false));
-    g.aliveImpostors().slice(imp).forEach((p) => (p.alive = false));
+    g.aliveCivils()
+      .slice(civ)
+      .forEach((p) => (p.alive = false));
+    g.aliveImpostors()
+      .slice(imp)
+      .forEach((p) => (p.alive = false));
     return g;
   };
   it('aucun imposteur vivant → civils', () => {
@@ -532,7 +544,7 @@ describe('confidentialité', () => {
     g.vote(a.id, b.id);
     const v = viewFor(g, { kind: 'player', id: c.id }, 0);
     expect(v.me?.myVote).toBeUndefined();
-    expect(JSON.stringify(v)).not.toContain(a.id + '":"' + b.id);
+    expect(JSON.stringify(v)).not.toContain(`${a.id}":"${b.id}`);
     expect(v.announcement).toMatchObject({ kind: 'victim' });
   });
   it('rôle d’une victime nocturne non révélé ; rôle d’un éliminé par vote révélé', () => {
@@ -873,7 +885,13 @@ describe('historique public des indices', () => {
     g.submitClue(g.order[0], 0, 'plage');
     const json = JSON.stringify(viewFor(g, { kind: 'visitor' }, 0).clueLog);
     expect(json).not.toMatch(/impostor|civil|"word"|Désert/);
-    expect(Object.keys(viewFor(g, { kind: 'visitor' }, 0).clueLog[0].entries[0]).sort()).toEqual(['animal', 'clue', 'name', 'playerId', 'skip']);
+    expect(Object.keys(viewFor(g, { kind: 'visitor' }, 0).clueLog[0].entries[0]).sort()).toEqual([
+      'animal',
+      'clue',
+      'name',
+      'playerId',
+      'skip',
+    ]);
   });
 });
 
@@ -929,9 +947,28 @@ describe('interruption de la partie par l’organisateur', () => {
   const phases: [string, (g: Game) => void][] = [
     ['mots', () => {}],
     ['mélange', (g) => void g.setWords('A', 'B')],
-    ['indices', (g) => { g.setWords('A', 'B'); clues(g); }],
-    ['victime', (g) => { g.setWords('A', 'B'); clues(g); while (g.phase === 'clues') g.nextPlayer(); }],
-    ['débrief', (g) => { toVote(g); g.phase = 'debrief'; }],
+    [
+      'indices',
+      (g) => {
+        g.setWords('A', 'B');
+        clues(g);
+      },
+    ],
+    [
+      'victime',
+      (g) => {
+        g.setWords('A', 'B');
+        clues(g);
+        while (g.phase === 'clues') g.nextPlayer();
+      },
+    ],
+    [
+      'débrief',
+      (g) => {
+        toVote(g);
+        g.phase = 'debrief';
+      },
+    ],
     ['vote', (g) => toVote(g)],
   ];
   for (const [name, go] of phases) {
@@ -1170,7 +1207,10 @@ describe('garder ou changer les mots (manche normale)', () => {
     expect(g.rolesRevealed).toBe(true);
     expect(g.players.map((p) => [p.role, p.alive])).toEqual(roles);
     for (const p of g.players) expect(p.word).toBe(p.role === 'civil' ? 'Plage' : 'Désert');
-    expect(g.history.map((h) => [h.round, h.civil, h.impostor])).toEqual([[1, 'Plage', 'Désert'], [2, 'Plage', 'Désert']]);
+    expect(g.history.map((h) => [h.round, h.civil, h.impostor])).toEqual([
+      [1, 'Plage', 'Désert'],
+      [2, 'Plage', 'Désert'],
+    ]);
     expect(g.order).toHaveLength(g.alive().length);
   });
   it('une seule action : ordre, historique de manche et chrono du premier tour', () => {
@@ -1205,7 +1245,10 @@ describe('garder ou changer les mots (manche normale)', () => {
     expect(g.setWords('', 'Z').ok).toBe(false);
     expect(g.reusableWords()).toEqual({ civil: 'Plage', impostor: 'Désert' });
     expect(g.setWords('Chat', 'Chien').ok).toBe(true);
-    expect(g.history.map((h) => [h.round, h.civil, h.impostor])).toEqual([[1, 'Plage', 'Désert'], [2, 'Chat', 'Chien']]);
+    expect(g.history.map((h) => [h.round, h.civil, h.impostor])).toEqual([
+      [1, 'Plage', 'Désert'],
+      [2, 'Chat', 'Chien'],
+    ]);
     for (const p of g.players) expect(p.word).toBe(p.role === 'civil' ? 'Chat' : 'Chien');
   });
   it('après une manche changée puis terminée, la nouvelle paire devient la paire active', () => {
@@ -1297,7 +1340,10 @@ describe('présence : états de jeu et de connexion indépendants', () => {
     const pub = viewFor(g, { kind: 'player', id: a.id }, 0).players;
     const st = (id: string) => pub.find((x) => x.id === id)!;
     expect([st(a.id), st(b.id), st(c.id), st(d.id)].map((x) => [x.alive, x.connected])).toEqual([
-      [true, true], [true, false], [false, true], [false, false],
+      [true, true],
+      [true, false],
+      [false, true],
+      [false, false],
     ]);
     expect(pub.every((x) => x.revealedRole === undefined)).toBe(true); // rien de caché
   });
@@ -1309,5 +1355,15 @@ describe('présence : états de jeu et de connexion indépendants', () => {
     g.setConnected(p.id, true);
     expect(p.alive).toBe(false);
     expect(g.player(p.id)!.connected).toBe(true);
+  });
+});
+
+describe('cleanText (pseudos, mots, indices)', () => {
+  it('remplace les caractères de contrôle et réduit les espaces', () => {
+    expect(cleanText('  a\u0000b\u001fc\u007fd \n\t e  ', 50)).toBe('a b c d e');
+  });
+  it('tronque à la longueur maximale et rejette ce qui n’est pas du texte', () => {
+    expect(cleanText('abcdef', 3)).toBe('abc');
+    expect(cleanText(42, 10)).toBe('');
   });
 });

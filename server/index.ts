@@ -4,7 +4,7 @@ import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Server, type Socket } from 'socket.io';
-import { Game, cleanText } from './game';
+import { Game } from './game';
 import { viewFor, type Identity } from './views';
 import type { ActionResult } from '../shared/types';
 
@@ -115,7 +115,9 @@ function handleAct(g: Game, who: Identity, msg: Record<string, unknown>): Action
       case 'pickVictim':
         return g.pickVictim(who.id, typeof msg.targetId === 'string' ? msg.targetId : null);
       case 'submitClue':
-        return Number.isInteger(msg.index) ? g.submitClue(who.id, msg.index as number, msg.text) : { ok: false, error: 'Requête invalide.' };
+        return Number.isInteger(msg.index)
+          ? g.submitClue(who.id, msg.index as number, msg.text)
+          : { ok: false, error: 'Requête invalide.' };
       case 'confirmVictim':
         return g.confirmVictim(who.id);
       case 'vote':

@@ -70,10 +70,7 @@ export function useRoom(code: string) {
     };
   }, [resume]);
 
-  const act = useCallback(
-    (type: string, payload: Record<string, unknown> = {}) => emitAck<ActionResult>('act', { type, ...payload }),
-    [],
-  );
+  const act = useCallback((type: string, payload: Record<string, unknown> = {}) => emitAck<ActionResult>('act', { type, ...payload }), []);
 
   const join = useCallback(
     async (name: string, animal: string): Promise<ActionResult> => {

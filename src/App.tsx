@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { emitAck, loadToken, saveToken, socket, useRoom, useServerNow } from './socket';
 import { HostView } from './HostView';
 import { PlayerView } from './PlayerView';
@@ -24,7 +24,7 @@ export default function App() {
   }, []);
   const m = ROOM_RE.exec(path);
   const clean = path.replace(/\/+$/, '');
-  let page;
+  let page: ReactNode;
   if (m) page = <Room code={m[1].toUpperCase()} />;
   else if (clean === '/create') page = <CreatePage />;
   else if (clean === '/join') page = <JoinPage />;
@@ -61,14 +61,32 @@ function Home() {
   );
 }
 
-function Stepper({ label, value, min, max, onChange, hint }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void; hint?: string }) {
+function Stepper({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+  hint,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (n: number) => void;
+  hint?: string;
+}) {
   return (
     <div className="setting">
       <span>{label}</span>
       <div className="stepper">
-        <button type="button" className="btn" aria-label={`${label} : moins`} disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
+        <button type="button" className="btn" aria-label={`${label} : moins`} disabled={value <= min} onClick={() => onChange(value - 1)}>
+          −
+        </button>
         <strong>{value}</strong>
-        <button type="button" className="btn" aria-label={`${label} : plus`} disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
+        <button type="button" className="btn" aria-label={`${label} : plus`} disabled={value >= max} onClick={() => onChange(value + 1)}>
+          +
+        </button>
       </div>
       {hint && <small>{hint}</small>}
     </div>
@@ -98,14 +116,29 @@ function CreatePage() {
   };
   return (
     <div className="form-page">
-      <button className="btn btn-ghost back" onClick={() => navigate('/')}>← Accueil</button>
+      <button className="btn btn-ghost back" onClick={() => navigate('/')}>
+        ← Accueil
+      </button>
       <section className="panel">
         <h2>Créer une partie</h2>
         <p className="muted">Tu organises sans jouer : tu n’es pas compté dans les joueurs. Tout reste modifiable dans le salon.</p>
         <Stepper label="Nombre maximal de joueurs" value={maxPlayers} min={3} max={MAX_PLAYERS} onChange={changeMax} />
-        <Stepper label="Nombre d’imposteurs" value={impostors} min={1} max={maxImp} onChange={setImp} hint={`Maximum ${maxImp} pour ${maxPlayers} joueurs : il faut plus de civils que d’imposteurs.`} />
-        {err && <p className="error" role="alert">{err}</p>}
-        <button className="btn btn-primary big" disabled={busy} onClick={create}>Créer le salon</button>
+        <Stepper
+          label="Nombre d’imposteurs"
+          value={impostors}
+          min={1}
+          max={maxImp}
+          onChange={setImp}
+          hint={`Maximum ${maxImp} pour ${maxPlayers} joueurs : il faut plus de civils que d’imposteurs.`}
+        />
+        {err && (
+          <p className="error" role="alert">
+            {err}
+          </p>
+        )}
+        <button className="btn btn-primary big" disabled={busy} onClick={create}>
+          Créer le salon
+        </button>
       </section>
     </div>
   );
@@ -122,7 +155,9 @@ function JoinPage() {
     setBusy(true);
     setErr('');
     if (!socket.connected) socket.connect();
-    const r = await emitAck<{ ok: boolean; code?: string; status?: 'open' | 'full' | 'started'; error?: string }>('room:check', { code: c });
+    const r = await emitAck<{ ok: boolean; code?: string; status?: 'open' | 'full' | 'started'; error?: string }>('room:check', {
+      code: c,
+    });
     setBusy(false);
     if (!r.ok || !r.code) return setErr(r.error ?? 'Salon introuvable. Vérifie le code.');
     // Un joueur ou l'organisateur déjà inscrit peut toujours revenir.
@@ -133,7 +168,9 @@ function JoinPage() {
   };
   return (
     <div className="form-page">
-      <button className="btn btn-ghost back" onClick={() => navigate('/')}>← Accueil</button>
+      <button className="btn btn-ghost back" onClick={() => navigate('/')}>
+        ← Accueil
+      </button>
       <form className="panel" onSubmit={submit}>
         <h2>Rejoindre une partie</h2>
         <label className="field">
@@ -150,8 +187,14 @@ function JoinPage() {
             autoFocus
           />
         </label>
-        {err && <p className="error" role="alert">{err}</p>}
-        <button className="btn btn-primary big" type="submit" disabled={busy}>Continuer</button>
+        {err && (
+          <p className="error" role="alert">
+            {err}
+          </p>
+        )}
+        <button className="btn btn-primary big" type="submit" disabled={busy}>
+          Continuer
+        </button>
       </form>
     </div>
   );
@@ -178,7 +221,9 @@ function Room({ code }: { code: string }) {
       <div className="panel center">
         <h2>Salon introuvable</h2>
         <p>Le code {code} n’existe pas ou a expiré. Vérifie-le auprès de l’organisateur.</p>
-        <button className="btn" onClick={() => navigate('/')}>Accueil</button>
+        <button className="btn" onClick={() => navigate('/')}>
+          Accueil
+        </button>
       </div>
     );
   if (!state) return <div className="panel center">Connexion au campement…</div>;

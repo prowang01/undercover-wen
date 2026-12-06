@@ -5,7 +5,7 @@
 - Confidentialité : état filtré par client ; tests dédiés.
 - Reprise après actualisation/déconnexion (jetons joueur et admin) ; aucune élimination automatique des déconnectés.
 - Chronos sur échéance serveur (débrief 3 min, vote 15 s).
-- Client React : accueil, choix pseudo/animal, vue joueur (carte secrète refermable), vue organisateur, camp SVG avec feu animé, 20 portraits d'animaux, mise en page mobile.
+- Client React : accueil, choix pseudo/animal, vue joueur (carte secrète refermable), vue organisateur, camp illustré avec feu animé, 20 avatars d'animaux (d'abord des SVG dessinés dans le code, remplacés ensuite par les WebP du pack « wen-cartoon »), mise en page mobile.
 - Tests : 19 unitaires + 1 test multijoueur par sockets (vrai serveur) — passent. Vérif navigateur headless : parcours complet PC (hôte) + mobile 375 px, aucun défilement horizontal, rechargement mobile OK.
 - Préparation déploiement : Dockerfile, render.yaml, /healthz.
 
@@ -73,3 +73,12 @@
 
 ## Cartes privées marine
 - Intégration du design des cartes (voir SPEC). Vérifié dans Chrome headless : civil, imposteur seul, imposteurs avec coéquipier éliminé, mot de 25 caractères, lapin/cerf, 1366×768, 390×844 et 844×390 ; ouverture, retournement, Échap, réouverture au dos, absence de rôle/mot/coéquipiers au dos. Captures : captures-verif/carte-*.png. Reste à tester : vrai téléphone/iOS, découverte initiale non rejouée visuellement.
+
+## Passe qualité et présentation (branche `chore/quality-pass`)
+- **Test instable « garder les mêmes mots » — cause trouvée.** Le test attendait l'état de l'hôte puis lisait aussitôt celui des joueurs ; le serveur envoie un `state` distinct à chaque socket, donc un joueur pouvait encore être en phase « mots » (`word = null`). Reproduit sous charge CPU (3 échecs sur 6), disparu après correction (0 sur 8 dans les mêmes conditions). Le moteur et le serveur n'étaient pas en cause.
+- Harnais e2e : port libre choisi à chaque exécution (plus de port fixe), attentes sur l'événement `state` avec délai et message explicites, délai sur chaque acquittement, fermeture de tous les sockets après chaque test (même en échec), serveur lancé par `node --import tsx` (un seul processus, arrêté pour de bon), arrêt immédiat avec sa sortie si le serveur de test ne démarre pas. Les seules pauses restantes (`quiet`) servent à vérifier qu'il ne se passe rien.
+- Code : `ui.tsx` découpé en `ui.tsx` (communs), `camp.tsx` (camp et sièges) et `clues.tsx` (indices, carnet) ; la carte privée sort de `PlayerView.tsx` vers `SecretCard.tsx`. Import et sélecteurs CSS inutilisés supprimés, règles dupliquées fusionnées (`.home`, `.tagline`, `.rolechip`), `noUnusedLocals`/`noUnusedParameters` activés. Aucun changement de comportement.
+- Outillage : Biome (lint + formatage), scripts `lint`, `format`, `format:check`, `check`, workflow GitHub Actions (`npm ci`, lint, format, typecheck, tests, build). Node 20 (fin de vie le 30/04/2026) remplacé par Node 24 (LTS, support jusqu'au 30/04/2028) dans `.nvmrc`, `engines`, Dockerfile, render.yaml et la CI ; projet validé sous Node 24.23 après `npm ci` sur une copie propre.
+- Dépendances : `npm audit` signale 6 avis. **Production** (`npm audit --omit=dev`) : `ws` 8.21.3 imbriqué dans `engine.io-client` (via `socket.io-client`, déclaré dans `dependencies`) — DoS par mémoire (GHSA-37g9-w4hg-h9qr) ; ce paquet n'est jamais importé par le serveur et le bundle navigateur n'embarque pas `ws`, il est installé mais inutilisé à l'exécution. Le `ws` du serveur (8.23.1, via `socket.io`) est corrigé. **Développement uniquement** : `vitest`, `@vitest/mocker`, `tinypool` (traversée de chemin, injection de mock, pollution de prototype) — absents de l'image de production, sans effet sur du code de test de confiance. Rien n'a été forcé : les correctifs demandent vitest 4 (changement majeur) ou une version d'`engine.io-client` qui n'existe pas encore. À réexaminer.
+- Documentation : README réécrit, SPEC et PROGRESS déplacés dans `docs/`.
+- Ouvert : licence à choisir par l'auteur (`package.json` indique ISC, le README dit « aucune licence choisie », aucun fichier LICENSE).
