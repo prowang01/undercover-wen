@@ -4,7 +4,7 @@ import { ANIMALS } from '../shared/animals';
 import { Animal } from './animals';
 import { Lobby } from './Lobby';
 import { removeToken, emitAck } from './socket';
-import { AnnouncementBanner, Camp, ClueForm, ClueHistory, Countdown, DebriefOnlyNote, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+import { AnnouncementBanner, Camp, ClueForm, GameLayout, ClueHistory, Countdown, DebriefOnlyNote, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
 
 interface Props {
   state: ClientState;
@@ -158,8 +158,48 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
     );
   }
 
+  const voteDock =
+    state.phase === 'vote' && me.alive ? (
+        <div className="vote-dock" role="region" aria-label="Mon vote">
+          {me.myVote !== undefined ? (
+            <p className="vote-locked" role="status">
+              {me.myVote ? `Vote confirmé : ${byId(me.myVote)?.name} 🔒` : 'Vote blanc confirmé 🔒'}
+            </p>
+          ) : (
+            <>
+              <p className="vote-choice">
+                Ton choix : <strong>{sel === 'blank' ? 'Vote blanc' : sel ? byId(sel)?.name : '—'}</strong>
+              </p>
+              <div className="btn-row">
+                <button
+                  className={`btn ${sel === 'blank' ? 'btn-primary' : ''}`}
+                  aria-pressed={sel === 'blank'}
+                  onClick={() => setSel((cur) => (cur === 'blank' ? undefined : 'blank'))}
+                >
+                  Vote blanc
+                </button>
+                <button
+                  className="btn btn-primary"
+                  disabled={!sel || busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    await run('vote', { targetId: sel === 'blank' ? null : sel });
+                    setBusy(false);
+                  }}
+                >
+                  Confirmer mon vote
+                </button>
+              </div>
+            </>
+          )}
+          {err && <p className="error">{err}</p>}
+        </div>
+    ) : null;
+
   return (
-    <div className="player-layout">
+    <GameLayout
+      main={
+        <>
       <header className="me-bar">
         <Animal id={mePub.animal} size={52} eliminated={!me.alive} />
         <div>
@@ -255,9 +295,9 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
         )}
         {err && <p className="error">{err}</p>}
       </section>
-
-      <ClueHistory state={state} />
-
+        </>
+      }
+      camp={
       <section className="camp-wrap">
         <Camp
           players={state.players}
@@ -278,44 +318,10 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
           }}
         />
       </section>
-
-      {state.phase === 'vote' && me.alive && (
-        <div className="vote-dock" role="region" aria-label="Mon vote">
-          {me.myVote !== undefined ? (
-            <p className="vote-locked" role="status">
-              {me.myVote ? `Vote confirmé : ${byId(me.myVote)?.name} 🔒` : 'Vote blanc confirmé 🔒'}
-            </p>
-          ) : (
-            <>
-              <p className="vote-choice">
-                Ton choix : <strong>{sel === 'blank' ? 'Vote blanc' : sel ? byId(sel)?.name : '—'}</strong>
-              </p>
-              <div className="btn-row">
-                <button
-                  className={`btn ${sel === 'blank' ? 'btn-primary' : ''}`}
-                  aria-pressed={sel === 'blank'}
-                  onClick={() => setSel((cur) => (cur === 'blank' ? undefined : 'blank'))}
-                >
-                  Vote blanc
-                </button>
-                <button
-                  className="btn btn-primary"
-                  disabled={!sel || busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    await run('vote', { targetId: sel === 'blank' ? null : sel });
-                    setBusy(false);
-                  }}
-                >
-                  Confirmer mon vote
-                </button>
-              </div>
-            </>
-          )}
-          {err && <p className="error">{err}</p>}
-        </div>
-      )}
-    </div>
+      }
+      dock={voteDock}
+      history={<ClueHistory state={state} />}
+    />
   );
 }
 
@@ -342,7 +348,7 @@ function SecretCard({ open, setOpen, state, discovering }: { open: boolean; setO
                   <ul className="mates-list">
                     {mates.map((m) => (
                       <li key={m!.id} className={m!.alive ? '' : 'dead'}>
-                        <Animal id={m!.animal} size={28} eliminated={!m!.alive} offline={!m!.connected} /> {m!.name}{' '}
+                        <Animal id={m!.animal} size={28} eliminated={!m!.alive} connected={m!.connected} /> {m!.name}{' '}
                         <small>{m!.alive ? '(en vie)' : '(éliminé·e)'}</small>
                       </li>
                     ))}
@@ -393,7 +399,7 @@ export function EndPanel({ state }: { state: ClientState }) {
       <ul className="reveal">
         {state.players.map((p) => (
           <li key={p.id} className={roles[p.id]}>
-            <Animal id={p.animal} size={32} eliminated={!p.alive} offline={!p.connected} /> {p.name} — {roles[p.id] ? <span className={`rolechip ${roles[p.id]}`}>{roleLabel(roles[p.id])}</span> : '?'}
+            <Animal id={p.animal} size={32} eliminated={!p.alive} connected={p.connected} /> {p.name} — {roles[p.id] ? <span className={`rolechip ${roles[p.id]}`}>{roleLabel(roles[p.id])}</span> : '?'}
           </li>
         ))}
       </ul>

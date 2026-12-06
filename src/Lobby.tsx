@@ -117,7 +117,7 @@ export function Lobby({ state, isHost, act, onLeave }: Props) {
             const mine = state.me?.id === p.id;
             return (
               <li key={p.id} className={mine ? 'mine' : ''}>
-                <Animal id={p.animal} size={44} offline={!p.connected} />
+                <Animal id={p.animal} size={44} connected={p.connected} />
                 <span className="member-name">
                   {p.name}
                   {mine && <small>c’est toi</small>}

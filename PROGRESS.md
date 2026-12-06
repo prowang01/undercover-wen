@@ -50,6 +50,13 @@
 ## Itération « lot 4 : statuts éliminé / déconnecté »
 - `Animal` : croix (éliminé) et badge ambre (déconnecté) indépendants, libellés accessibles ; appliqués au camp, listes joueurs, salon et tableau organisateur (colonnes Partie / Connexion). Anciens libellé « Vivant·e » et pause ⏸ retirés. 116 tests (présence à tous les clients, quatre combinaisons, reconnexion d'un éliminé, multi-connexions). Affichage PC/mobile non vérifié (aucun outil navigateur) ; « Garder les mêmes mots et lancer » conservé et testé.
 
+## Ajustements lot 4
+- Croix rouge désaturée (#D97772), point vert de connexion (remplacé par le badge ambre hors ligne), compteur « n en jeu · m éliminé(s) » au-dessus du camp (`campSummary`, testé). 118 tests.
+
+## Itération « lot 5 : disposition de l'écran de partie »
+- `GameLayout` (grille CSS) pour joueur et organisateur : PC deux colonnes (interactions + historique à gauche, camp à droite, défilements propres), étroit empilé interactions → camp → vote → historique. Liste « Joueurs » de l'organisateur repliable. 118 tests, typecheck, build OK.
+- Vérification visuelle réelle (Chrome headless, vue organisateur, 20 joueurs dont 2 déconnectés, pseudo long, historique) : 1366×768 et 1920×1080 corrects (action, historique et camp visibles ensemble) ; empilement correct à 500 px sans débordement. Non vérifié : 390 px exact (largeur minimale du navigateur headless), vue joueur, clavier mobile, débrief/vote/fin, camp à 5/10 joueurs, éliminés visibles à l'écran.
+
 ## Non fait / à faire
 - **Déploiement réel** : aucun accès hébergeur dans cet environnement (pas de CLI/identifiants). Étapes dans le README.
 - Test avec de vrais joueurs sur téléphones et réseaux variés (à faire avant la soirée).

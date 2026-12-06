@@ -44,18 +44,24 @@ interface AnimalProps {
   className?: string;
   /** État de jeu : éliminé (désaturé + croix). Indépendant de la connexion et du rôle. */
   eliminated?: boolean;
-  /** Connexion : déconnecté (badge ambre). Indépendant de l'état de jeu. */
-  offline?: boolean;
+  /** Connexion (indépendante de l'état de jeu) : true = point vert, false = badge ambre, absent = aucun indicateur. */
+  connected?: boolean;
 }
 
-/** Croix neutre (jamais liée à un rôle) : contour sombre + trait clair, lisible sur tout fond. */
+/** Croix neutre (jamais liée à un rôle) : contour sombre + rouge désaturé, identique pour tous les rôles. */
 function Cross() {
   return (
     <svg className="medal-cross" viewBox="0 0 24 24" aria-hidden focusable="false">
       <path d="M5 5L19 19M19 5L5 19" stroke="#0b0d14" strokeWidth="6" strokeLinecap="round" />
-      <path d="M5 5L19 19M19 5L5 19" stroke="#f4ecd8" strokeWidth="3" strokeLinecap="round" />
+      <path d="M5 5L19 19M19 5L5 19" stroke="#D97772" strokeWidth="3" strokeLinecap="round" />
     </svg>
   );
+}
+
+/** Connecté : petit point vert discret (ni halo ni animation), au même emplacement que le badge ambre. */
+function OnlineDot({ size }: { size: number }) {
+  const d = Math.max(9, Math.round(size * 0.2));
+  return <span className="medal-online" style={{ width: d, height: d }} title="Connecté" aria-hidden />;
 }
 
 /** Connexion barrée sur pastille ambre. */
@@ -71,16 +77,18 @@ function OfflineBadge({ size }: { size: number }) {
   );
 }
 
-export function Animal({ id, size = 72, className = '', eliminated = false, offline = false }: AnimalProps) {
+export function Animal({ id, size = 72, className = '', eliminated = false, connected }: AnimalProps) {
+  const offline = connected === false;
   const [failed, setFailed] = useState<string | null>(null);
   const name = ANIMALS.find((a) => a.id === id)?.name ?? id;
-  const states = [eliminated ? 'éliminé' : '', offline ? 'déconnecté' : ''].filter(Boolean).join(', ');
+  const states = [eliminated ? 'éliminé' : '', offline ? 'déconnecté' : connected ? 'connecté' : ''].filter(Boolean).join(', ');
   const label = states ? `${name} (${states})` : name;
   const cls = `medal ${eliminated ? 'eliminated' : ''} ${className}`;
   const overlays = (
     <>
       {eliminated && <Cross />}
       {offline && <OfflineBadge size={size} />}
+      {connected === true && <OnlineDot size={size} />}
     </>
   );
   if (failed === id) {

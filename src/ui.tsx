@@ -217,11 +217,19 @@ function useWidth<T extends HTMLElement>() {
   return [ref, w] as const;
 }
 
+/** « 4 en jeu · 1 éliminé » : participants de la partie uniquement ; un déconnecté vivant reste en jeu. */
+export function campSummary(players: PublicPlayer[]): string {
+  const out = players.filter((p) => !p.alive).length;
+  return `${players.length - out} en jeu · ${out} éliminé${out > 1 ? 's' : ''}`;
+}
+
 export function Camp({ players, activeId, meId, selectedId, pickable, onPick, tag, order, highlightIds, votedIds }: CampProps) {
   const n = players.length;
   const [ref, width] = useWidth<HTMLDivElement>();
   const layout = useMemo(() => computeCampLayout(width || 340, n), [width, n]);
   return (
+    <>
+    <p className="camp-count" role="status">{campSummary(players)}</p>
     <div className="camp" data-count={n} ref={ref} style={{ height: layout.height, ['--sw' as string]: `${layout.seatW}px` }}>
       <div className="camp-bg" style={campBackground(layout)} aria-hidden />
       {players.map((p, i) => {
@@ -241,7 +249,7 @@ export function Camp({ players, activeId, meId, selectedId, pickable, onPick, ta
         const inner = (
           <>
             <span className="seat-portrait">
-              <Animal id={p.animal} size={layout.portrait} eliminated={!p.alive} offline={!p.connected} />
+              <Animal id={p.animal} size={layout.portrait} eliminated={!p.alive} connected={p.connected} />
               {pos >= 0 && <span className="seat-order" title={`Passage n° ${pos + 1}`}>{pos + 1}</span>}
               {p.alive && votedIds?.includes(p.id) && (
                 <span className="seat-voted" title="A voté">
@@ -270,6 +278,7 @@ export function Camp({ players, activeId, meId, selectedId, pickable, onPick, ta
         );
       })}
     </div>
+    </>
   );
 }
 
@@ -505,4 +514,20 @@ export function ClueHistory({ state }: { state: ClientState }) {
 export function DebriefOnlyNote({ state }: { state: ClientState }) {
   if (!state.debriefOnly) return null;
   return <p className="callout" role="status">Manche {state.round} — Débrief et vote uniquement</p>;
+}
+
+/**
+ * Écran de partie : une seule instance de chaque bloc, disposition par CSS (grille).
+ * PC : interactions + historique à gauche (défilement propre), camp à droite.
+ * Étroit : interactions, camp, barre de vote, puis historique.
+ */
+export function GameLayout({ main, camp, dock, history }: { main: ReactNode; camp: ReactNode; dock?: ReactNode; history?: ReactNode }) {
+  return (
+    <div className="game-grid">
+      <div className="game-main">{main}</div>
+      <div className="game-camp">{camp}</div>
+      {dock && <div className="game-dock">{dock}</div>}
+      <div className="game-history">{history}</div>
+    </div>
+  );
 }

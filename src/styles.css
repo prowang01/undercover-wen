@@ -109,6 +109,8 @@ input:focus-visible, .btn:focus-visible, .seat:focus-visible { outline: 3px soli
 .medal-cross { position: absolute; inset: 14%; width: 72%; height: 72%; z-index: 2; pointer-events: none; filter: drop-shadow(0 1px 2px #000a); }
 /* Déconnecté : badge ambre « connexion barrée », distinct de la croix, en bas à droite. */
 .medal-offline { position: absolute; right: -3px; bottom: -3px; z-index: 3; display: grid; place-items: center; border-radius: 50%; background: #f5a623; border: 2px solid #1d1200; pointer-events: none; box-sizing: border-box; }
+.medal-online { position: absolute; right: -2px; bottom: -2px; z-index: 3; border-radius: 50%; background: var(--ok); border: 2px solid #0b0d14; pointer-events: none; box-sizing: border-box; }
+.camp-count { margin: 0 0 6px; text-align: center; font-size: .85rem; color: var(--ivory-dim); }
 .conn { white-space: nowrap; }
 .conn.off, .seat-offline-label { color: #f5a623; font-weight: 700; }
 .seat-status { display: flex; flex-direction: column; align-items: center; }
@@ -359,3 +361,32 @@ td img, td svg { vertical-align: middle; display: inline-block; }
   .clue-list li .clue-text { grid-column: 2 / -1; }
 }
 .winner.interrupted { color: var(--ivory); }
+
+/* ── Écran de partie (lot 5) : grille unique, une seule instance de chaque bloc ── */
+.game-grid {
+  display: grid; gap: 12px; align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "main" "camp" "dock" "history";
+}
+.game-main { grid-area: main; min-width: 0; }
+.game-camp { grid-area: camp; min-width: 0; }
+.game-dock { grid-area: dock; min-width: 0; position: sticky; bottom: 0; z-index: 5; }
+.game-dock .vote-dock { margin: 0; }
+.game-history { grid-area: history; min-width: 0; }
+.game-history:empty { display: none; }
+.game-grid .panel, .game-grid .secret { margin-bottom: 12px; }
+.game-grid .camp-wrap { margin: 0; }
+.game-grid .controls { position: static; }
+.players-panel > summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
+.shell:has(.game-grid) { max-width: 1560px; }
+@media (min-width: 980px) and (min-height: 560px) {
+  .game-grid {
+    grid-template-columns: minmax(360px, .85fr) minmax(0, 1.25fr);
+    grid-template-rows: fit-content(62%) auto minmax(120px, 1fr);
+    grid-template-areas: "main camp" "dock camp" "history camp";
+    height: calc(100dvh - 60px); min-height: 520px;
+  }
+  .game-main, .game-history, .game-camp { overflow-y: auto; min-height: 0; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .game-dock { position: static; }
+  .game-camp { align-self: stretch; }
+}

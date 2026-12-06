@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ActionResult, ClientState } from '../shared/types';
 import { Animal } from './animals';
-import { AnnouncementBanner, Camp, ClueHistory, Countdown, DebriefOnlyNote, CopyButton, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+import { AnnouncementBanner, Camp, GameLayout, ClueHistory, Countdown, DebriefOnlyNote, CopyButton, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
 import { EndPanel } from './PlayerView';
 import { Lobby } from './Lobby';
 
@@ -37,8 +37,8 @@ export function HostView({ state, now, act, adminLink }: Props) {
   const cluesDone = state.phase === 'clues' && state.currentIdx >= state.order.length;
   const activeName = state.phase === 'clues' ? byId(state.order[state.currentIdx])?.name : undefined;
 
-  return (
-    <div className="host-layout">
+  const head = (
+    <>
       <header className="host-bar panel">
         {state.phase !== 'lobby' && (
           <div>
@@ -88,11 +88,9 @@ export function HostView({ state, now, act, adminLink }: Props) {
           </div>
         )}
       </details>
-
-      {state.phase === 'lobby' && <Lobby state={state} isHost act={act} />}
-
-      {state.phase !== 'lobby' && (
-      <div className="host-cols">
+    </>
+  );
+  const camp = (
         <section className="camp-wrap">
           <Camp
             players={state.players}
@@ -108,7 +106,8 @@ export function HostView({ state, now, act, adminLink }: Props) {
             )}
           />
         </section>
-
+  );
+  const controls = (
         <section className="panel controls">
           <AnnouncementBanner a={state.announcement} players={state.players} />
 
@@ -275,14 +274,10 @@ export function HostView({ state, now, act, adminLink }: Props) {
 
           {err && <p className="error">{err}</p>}
         </section>
-      </div>
-      )}
-
-      {state.phase !== 'lobby' && <ClueHistory state={state} />}
-
-      {state.phase !== 'lobby' && (
-      <section className="panel">
-        <h3>Joueurs</h3>
+  );
+  const playersPanel = (
+      <details className="panel players-panel">
+        <summary>Joueurs ({state.players.filter((p) => p.alive).length} en jeu / {state.players.length})</summary>
         <div className="table-wrap">
           <table>
             <thead>
@@ -291,7 +286,7 @@ export function HostView({ state, now, act, adminLink }: Props) {
             <tbody>
               {state.players.map((p) => (
                 <tr key={p.id} className={p.alive ? '' : 'dead-row'}>
-                  <td><Animal id={p.animal} size={32} eliminated={!p.alive} offline={!p.connected} /> {p.name}</td>
+                  <td><Animal id={p.animal} size={32} eliminated={!p.alive} connected={p.connected} /> {p.name}</td>
                   <td>{p.alive ? 'En jeu' : <strong>Éliminé</strong>}</td>
                   <td>
                     {p.connected ? (
@@ -308,8 +303,22 @@ export function HostView({ state, now, act, adminLink }: Props) {
             </tbody>
           </table>
         </div>
-      </section>
-      )}
-    </div>
+      </details>
+  );
+
+  if (state.phase === 'lobby')
+    return (
+      <div className="host-layout">
+        {head}
+        <Lobby state={state} isHost act={act} />
+      </div>
+    );
+
+  return (
+    <GameLayout
+      main={<>{head}{controls}</>}
+      camp={camp}
+      history={<><ClueHistory state={state} />{playersPanel}</>}
+    />
   );
 }
