@@ -44,6 +44,12 @@
 ## Itération « lot 3 : garder ou changer les mots »
 - `reuseWords` (paire relue côté serveur, mêmes transitions que `setWords`), `host.reusableWords` (organisateur seul), choix « Garder / Changer » avec récapitulatif et retour. 112 tests (dont 10 cas ciblés + 1 parcours sockets). Navigateur non vérifié (aucun outil).
 
+## Ajustement lot 3
+- « Garder les mêmes mots et lancer » : une seule action serveur, direct aux indices (sans récapitulatif ni découverte) ; « Changer les mots » et la première manche inchangés.
+
+## Itération « lot 4 : statuts éliminé / déconnecté »
+- `Animal` : croix (éliminé) et badge ambre (déconnecté) indépendants, libellés accessibles ; appliqués au camp, listes joueurs, salon et tableau organisateur (colonnes Partie / Connexion). Anciens libellé « Vivant·e » et pause ⏸ retirés. 116 tests (présence à tous les clients, quatre combinaisons, reconnexion d'un éliminé, multi-connexions). Affichage PC/mobile non vérifié (aucun outil navigateur) ; « Garder les mêmes mots et lancer » conservé et testé.
+
 ## Non fait / à faire
 - **Déploiement réel** : aucun accès hébergeur dans cet environnement (pas de CLI/identifiants). Étapes dans le README.
 - Test avec de vrais joueurs sur téléphones et réseaux variés (à faire avant la soirée).

@@ -1165,21 +1165,27 @@ describe('garder ou changer les mots (manche normale)', () => {
     const roles = g.players.map((p) => [p.role, p.alive]);
     expect(g.reuseWords(2).ok).toBe(true);
     expect(g.round).toBe(2);
-    expect(g.phase).toBe('discovery'); // pas de nouveau mélange
+    expect(g.phase).toBe('clues'); // directement aux indices : ni mélange ni découverte
+    expect(g.currentIdx).toBe(0);
     expect(g.rolesRevealed).toBe(true);
     expect(g.players.map((p) => [p.role, p.alive])).toEqual(roles);
     for (const p of g.players) expect(p.word).toBe(p.role === 'civil' ? 'Plage' : 'Désert');
     expect(g.history.map((h) => [h.round, h.civil, h.impostor])).toEqual([[1, 'Plage', 'Désert'], [2, 'Plage', 'Désert']]);
     expect(g.order).toHaveLength(g.alive().length);
   });
-  it('la manche réutilisée démarre les indices du lot 1', () => {
+  it('une seule action : ordre, historique de manche et chrono du premier tour', () => {
     const { g, advance } = between();
+    const now = (g as unknown as { now: () => number }).now();
     g.reuseWords();
-    advance(DISCOVERY_MS + 1);
-    g.tick();
     expect(g.phase).toBe('clues');
-    expect(g.submitClue(g.order[0], 0, 'ok').ok).toBe(true);
-    expect(g.clueLog.at(-1)!.round).toBe(2);
+    expect(g.deadline).toBe(now + 120_000);
+    expect(g.clueLog.at(-1)).toMatchObject({ round: 2, debriefOnly: false });
+    expect(g.clueLog.at(-1)!.entries.map((e) => e.playerId)).toEqual(g.order);
+    expect(g.order).toHaveLength(g.alive().length);
+    advance(120_001);
+    g.tick(); // l'expiration du tour 1 fonctionne
+    expect(g.currentIdx).toBe(1);
+    expect(g.clueLog.at(-1)!.entries[0].skip).toBe('timeout');
   });
   it('lancement unique et commandes périmées', () => {
     const { g } = between();
@@ -1189,6 +1195,7 @@ describe('garder ou changer les mots (manche normale)', () => {
     expect(g.reuseWords(2).ok).toBe(false);
     expect(g.setWords('X', 'Y').ok).toBe(false);
     expect(g.deadline).toBe(dl);
+    expect(g.phase).toBe('clues');
     expect(g.history).toHaveLength(2);
     expect(g.clueLog.filter((r) => r.round === 2)).toHaveLength(1);
   });
@@ -1257,5 +1264,50 @@ describe('garder ou changer les mots (manche normale)', () => {
     }
     g.reuseWords();
     expect(JSON.stringify(viewFor(g, { kind: 'visitor' }, 0).clueLog)).not.toMatch(/Plage|Désert/);
+  });
+});
+
+describe('présence : états de jeu et de connexion indépendants', () => {
+  it('une déconnexion ne change ni vie, ni rôle, ni victoire, ni tour ; diffusée à tous', () => {
+    const { g } = setup(6, 1);
+    g.setWords('A', 'B');
+    clues(g);
+    const p = g.player(g.order[0])!;
+    const snapshot = { alive: g.alive().length, role: p.role, idx: g.currentIdx, deadline: g.deadline, win: g.evaluateVictory() };
+    g.setConnected(p.id, false);
+    expect(p.alive).toBe(true);
+    expect(g.alive()).toHaveLength(snapshot.alive);
+    expect(p.role).toBe(snapshot.role);
+    expect(g.currentIdx).toBe(snapshot.idx); // son tour n'est pas passé
+    expect(g.deadline).toBe(snapshot.deadline);
+    expect(g.evaluateVictory()).toBe(snapshot.win);
+    for (const who of [{ kind: 'host' as const }, { kind: 'visitor' as const }, { kind: 'player' as const, id: g.order[1] }]) {
+      const v = viewFor(g, who, 0).players.find((x) => x.id === p.id)!;
+      expect(v.connected).toBe(false);
+      expect(v.alive).toBe(true);
+    }
+  });
+  it('les quatre combinaisons vivant/éliminé × connecté/déconnecté, sans rôle dans les données publiques', () => {
+    const { g } = setup(6, 1);
+    const [a, b, c, d] = g.players;
+    c.alive = false;
+    d.alive = false;
+    g.setConnected(b.id, false);
+    g.setConnected(d.id, false);
+    const pub = viewFor(g, { kind: 'player', id: a.id }, 0).players;
+    const st = (id: string) => pub.find((x) => x.id === id)!;
+    expect([st(a.id), st(b.id), st(c.id), st(d.id)].map((x) => [x.alive, x.connected])).toEqual([
+      [true, true], [true, false], [false, true], [false, false],
+    ]);
+    expect(pub.every((x) => x.revealedRole === undefined)).toBe(true); // rien de caché
+  });
+  it('la reconnexion d’un éliminé ne le ressuscite pas', () => {
+    const { g } = setup(6, 1);
+    const p = g.aliveCivils()[0];
+    p.alive = false;
+    g.setConnected(p.id, false);
+    g.setConnected(p.id, true);
+    expect(p.alive).toBe(false);
+    expect(g.player(p.id)!.connected).toBe(true);
   });
 });

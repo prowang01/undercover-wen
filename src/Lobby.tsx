@@ -117,12 +117,12 @@ export function Lobby({ state, isHost, act, onLeave }: Props) {
             const mine = state.me?.id === p.id;
             return (
               <li key={p.id} className={mine ? 'mine' : ''}>
-                <Animal id={p.animal} size={44} />
+                <Animal id={p.animal} size={44} offline={!p.connected} />
                 <span className="member-name">
                   {p.name}
                   {mine && <small>c’est toi</small>}
                 </span>
-                <span className={`dot ${p.connected ? 'on' : ''}`} title={p.connected ? 'Connecté' : 'Hors ligne'} />
+                {!p.connected && <span className="conn off">Hors ligne</span>}
                 {isHost && (
                   <button className="btn btn-ghost" onClick={() => run('kick', { id: p.id })}>Retirer</button>
                 )}

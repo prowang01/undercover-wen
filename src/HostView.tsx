@@ -21,7 +21,7 @@ export function HostView({ state, now, act, adminLink }: Props) {
   const [normalFor, setNormalFor] = useState(0); // manche pour laquelle « Manche normale » a été choisie
   const [pending, setPending] = useState(false);
   // Choix des mots (local à la préparation, rien n'est lancé tant que « Lancer le round » n'est pas cliqué).
-  const [wordsChoice, setWordsChoice] = useState<{ round: number; mode: 'keep' | 'change' } | null>(null);
+  const [wordsChoice, setWordsChoice] = useState<{ round: number; mode: 'change' } | null>(null);
   const choice = wordsChoice?.round === state.round ? wordsChoice.mode : null;
   const reusable = host.reusableWords;
   const askWords = state.phase === 'words' && state.canDebriefOnly && normalFor === state.round && !!reusable && !choice;
@@ -98,7 +98,6 @@ export function HostView({ state, now, act, adminLink }: Props) {
             players={state.players}
             activeId={activeId}
             order={ORDER_PHASES.includes(state.phase) ? state.order : undefined}
-            statusAlways
             votedIds={state.votedIds}
             highlightIds={host.victim?.unanimous ? [host.victim.unanimous] : undefined}
             tag={(p) => (
@@ -141,33 +140,23 @@ export function HostView({ state, now, act, adminLink }: Props) {
               <h3>Manche {state.round} : mots</h3>
               <p><strong>Mot des civils :</strong> {reusable.civil}<br /><strong>Mot des imposteurs :</strong> {reusable.impostor}</p>
               <div className="btn-row">
-                <button className="btn btn-primary big" onClick={() => setWordsChoice({ round: state.round, mode: 'keep' })}>Garder les mêmes mots</button>
+                <button
+                  className="btn btn-primary big"
+                  disabled={pending}
+                  onClick={async () => {
+                    setPending(true);
+                    await run('keepWords', { round: state.round });
+                    setPending(false);
+                  }}
+                >
+                  Garder les mêmes mots et lancer
+                </button>
                 <button className="btn big" onClick={() => setWordsChoice({ round: state.round, mode: 'change' })}>Changer les mots</button>
               </div>
             </>
           )}
 
-          {state.phase === 'words' && choice === 'keep' && reusable && (
-            <>
-              <h3>Manche {state.round} : mêmes mots</h3>
-              <p><strong>Mot des civils :</strong> {reusable.civil}<br /><strong>Mot des imposteurs :</strong> {reusable.impostor}</p>
-              <p className="muted">Rôles, coéquipiers et éliminations inchangés. Rien n’est distribué avant « Lancer le round ».</p>
-              <button
-                className="btn btn-primary big"
-                disabled={pending}
-                onClick={async () => {
-                  setPending(true);
-                  await run('keepWords', { round: state.round });
-                  setPending(false);
-                }}
-              >
-                Lancer le round
-              </button>
-              <button className="btn btn-ghost" onClick={() => setWordsChoice(null)}>Retour au choix des mots</button>
-            </>
-          )}
-
-          {state.phase === 'words' && choice !== 'keep' && !askWords && !(state.canDebriefOnly && normalFor !== state.round) && (
+          {state.phase === 'words' && !askWords && !(state.canDebriefOnly && normalFor !== state.round) && (
             <>
               <h3>Round {state.round} : nouveaux mots</h3>
               <p className="muted">
@@ -297,21 +286,25 @@ export function HostView({ state, now, act, adminLink }: Props) {
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Joueur</th><th>État</th><th>Rôle</th><th>Mot</th></tr>
+              <tr><th>Joueur</th><th>Partie</th><th>Connexion</th><th>Rôle</th><th>Mot</th></tr>
             </thead>
             <tbody>
               {state.players.map((p) => (
                 <tr key={p.id} className={p.alive ? '' : 'dead-row'}>
-                  <td><Animal id={p.animal} size={28} className={p.alive ? '' : 'dim'} /> {p.name}</td>
+                  <td><Animal id={p.animal} size={32} eliminated={!p.alive} offline={!p.connected} /> {p.name}</td>
+                  <td>{p.alive ? 'En jeu' : <strong>Éliminé</strong>}</td>
                   <td>
-                    <span className={`dot ${p.connected ? 'on' : ''}`} /> {p.connected ? 'connecté' : 'hors ligne'}
-                    {!p.alive && ' · éliminé'}
+                    {p.connected ? (
+                      <span className="conn on"><span className="dot on" /> Connecté</span>
+                    ) : (
+                      <span className="conn off">Déconnecté</span>
+                    )}
                   </td>
                   <td>{host.roles[p.id] ? <span className={`rolechip ${host.roles[p.id]}`}>{roleLabel(host.roles[p.id])}</span> : '—'}</td>
                   <td>{host.words[p.id] ?? '—'}</td>
                 </tr>
               ))}
-              {state.players.length === 0 && <tr><td colSpan={4} className="muted">Personne pour l’instant…</td></tr>}
+              {state.players.length === 0 && <tr><td colSpan={5} className="muted">Personne pour l’instant…</td></tr>}
             </tbody>
           </table>
         </div>

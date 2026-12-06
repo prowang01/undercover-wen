@@ -48,8 +48,6 @@ interface CampProps {
   onPick?: (id: string) => void;
   tag?: (p: PublicPlayer) => ReactNode;
   order?: string[];
-  /** Affiche aussi « Vivant·e » (vue organisateur). */
-  statusAlways?: boolean;
   /** Cibles mises en évidence (ex. unanimité des imposteurs). */
   highlightIds?: string[];
   /** Survivants ayant confirmé leur vote (sans révéler leur cible). */
@@ -219,7 +217,7 @@ function useWidth<T extends HTMLElement>() {
   return [ref, w] as const;
 }
 
-export function Camp({ players, activeId, meId, selectedId, pickable, onPick, tag, order, statusAlways, highlightIds, votedIds }: CampProps) {
+export function Camp({ players, activeId, meId, selectedId, pickable, onPick, tag, order, highlightIds, votedIds }: CampProps) {
   const n = players.length;
   const [ref, width] = useWidth<HTMLDivElement>();
   const layout = useMemo(() => computeCampLayout(width || 340, n), [width, n]);
@@ -243,18 +241,20 @@ export function Camp({ players, activeId, meId, selectedId, pickable, onPick, ta
         const inner = (
           <>
             <span className="seat-portrait">
-              <Animal id={p.animal} size={layout.portrait} />
+              <Animal id={p.animal} size={layout.portrait} eliminated={!p.alive} offline={!p.connected} />
               {pos >= 0 && <span className="seat-order" title={`Passage n° ${pos + 1}`}>{pos + 1}</span>}
               {p.alive && votedIds?.includes(p.id) && (
                 <span className="seat-voted" title="A voté">
                   ✓<span className="sr-only">A voté</span>
                 </span>
               )}
-              {!p.connected && <span className="seat-off" title="Déconnecté">⏸</span>}
             </span>
             <span className="seat-name">{p.name}</span>
             <span className="seat-tag">{tag?.(p)}</span>
-            <span className="seat-status">{!p.alive ? 'Éliminé·e' : statusAlways ? 'Vivant·e' : ''}</span>
+            <span className="seat-status">
+              {!p.alive && <span>Éliminé·e</span>}
+              {!p.connected && <span className="seat-offline-label">Hors ligne</span>}
+            </span>
           </>
         );
         return (
@@ -299,7 +299,7 @@ export function AnnouncementBanner({ a, players }: { a: Announcement | null; pla
   if (a.kind === 'victim') {
     return (
       <div className="banner banner-night">
-        <Animal id={animal(a.victimId) ?? 'renard'} size={44} className="dim" />
+        <Animal id={animal(a.victimId) ?? 'renard'} size={44} eliminated />
         <div>
           <strong>{name(a.victimId)}</strong> a été éliminé·e cette nuit.
         </div>
@@ -311,7 +311,7 @@ export function AnnouncementBanner({ a, players }: { a: Announcement | null; pla
     <div className="banner banner-vote">
       {a.outcome === 'eliminated' && (
         <>
-          <Animal id={animal(a.eliminatedId) ?? 'renard'} size={44} className="dim" />
+          <Animal id={animal(a.eliminatedId) ?? 'renard'} size={44} eliminated />
           <div>
             <strong>{name(a.eliminatedId)}</strong> est éliminé·e par le vote.
             <small>

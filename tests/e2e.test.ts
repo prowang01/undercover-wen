@@ -405,10 +405,10 @@ describe('garder les mêmes mots (sockets)', () => {
     expect(b.deadline).toBeNull();
     expect((await act(host, { type: 'keepWords', round: 2 })).ok).toBe(true);
     expect((await act(host, { type: 'keepWords', round: 2 })).ok).toBe(false); // double lancement
-    const d = await until(host, (s) => s.phase === 'discovery');
+    const d = await until(host, (s) => s.phase === 'clues'); // pas de découverte
     expect(d.round).toBe(2);
+    expect(d.deadline).not.toBeNull();
     expect(d.host!.currentWords).toEqual({ civil: 'SOLEIL', impostor: 'LUNE' });
-    await until(host, (s) => s.phase === 'clues');
     for (const c of ps) {
       const me = c.state!.me!;
       expect(me.word).toBe(me.role === 'civil' ? 'SOLEIL' : 'LUNE');
@@ -416,4 +416,28 @@ describe('garder les mêmes mots (sockets)', () => {
     expect(JSON.stringify(host.state!.clueLog)).not.toMatch(/SOLEIL|LUNE/);
     [host, back, ...ps].forEach((c) => c.s.disconnect());
   }, 30000);
+});
+
+describe('présence (sockets)', () => {
+  it('plusieurs connexions : le joueur reste connecté tant qu’une reste ; déconnexion visible de l’organisateur', async () => {
+    const host = connect();
+    const created = await emit<{ code: string; adminToken: string }>(host.s, 'room:create', { maxPlayers: 4, impostors: 1 });
+    await emit(host.s, 'session:resume', { code: created.code, adminToken: created.adminToken });
+    const a = connect();
+    await emit(a.s, 'session:resume', { code: created.code });
+    const tok = (await emit<{ token: string }>(a.s, 'player:join', { name: 'Pa', animal: 'renard' })).token;
+    const id = (await until(host, (s) => s.players.length === 1)).players[0].id;
+    const second = connect();
+    await emit(second.s, 'session:resume', { code: created.code, playerToken: tok });
+    await until(second, (s) => s.viewer === 'player');
+    a.s.disconnect();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(host.state!.players.find((p) => p.id === id)!.connected).toBe(true); // l'autre onglet est actif
+    second.s.disconnect();
+    await until(host, (s) => s.players.find((p) => p.id === id)!.connected === false);
+    const back = connect();
+    await emit(back.s, 'session:resume', { code: created.code, playerToken: tok });
+    await until(host, (s) => s.players.find((p) => p.id === id)!.connected === true);
+    [host, back].forEach((c) => c.s.disconnect());
+  }, 15000);
 });

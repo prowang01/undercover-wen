@@ -103,6 +103,16 @@ input:focus-visible, .btn:focus-visible, .seat:focus-visible { outline: 3px soli
 }
 .medal.dim { background: #1c2030; }
 .medal.dim .portrait { filter: grayscale(1) brightness(.55); }
+/* Éliminé : désaturé et atténué, reconnaissable, + croix neutre (jamais liée à un rôle). */
+.medal.eliminated { background: #1c2030; }
+.medal.eliminated .portrait { filter: grayscale(1) brightness(.75); opacity: .85; }
+.medal-cross { position: absolute; inset: 14%; width: 72%; height: 72%; z-index: 2; pointer-events: none; filter: drop-shadow(0 1px 2px #000a); }
+/* Déconnecté : badge ambre « connexion barrée », distinct de la croix, en bas à droite. */
+.medal-offline { position: absolute; right: -3px; bottom: -3px; z-index: 3; display: grid; place-items: center; border-radius: 50%; background: #f5a623; border: 2px solid #1d1200; pointer-events: none; box-sizing: border-box; }
+.conn { white-space: nowrap; }
+.conn.off, .seat-offline-label { color: #f5a623; font-weight: 700; }
+.seat-status { display: flex; flex-direction: column; align-items: center; }
+.seat.dead .seat-status span:first-child { font-weight: 700; }
 .portrait-missing { display: grid; place-items: center; background: #2a2d3a; color: var(--ivory); font-family: Georgia, serif; font-weight: 700; }
 
 /* Campement : image de forêt nocturne (le feu est dans l’image), joueurs placés en anneaux par ui.tsx */
@@ -125,10 +135,6 @@ input:focus-visible, .btn:focus-visible, .seat:focus-visible { outline: 3px soli
 .seat-tag { font-size: .75rem; color: var(--ivory); min-height: 1em; text-shadow: 0 1px 3px #000, 0 0 5px #000; }
 .seat-tag em { font-style: normal; opacity: .8; }
 .seat-order { position: absolute; top: -4px; left: -4px; background: var(--night-3); border: 1px solid var(--ivory); border-radius: 50%; width: 22px; height: 22px; font-size: .75rem; display: grid; place-items: center; }
-.seat-off { position: absolute; right: -2px; bottom: -2px; background: var(--night-0); border-radius: 50%; width: 22px; height: 22px; display: grid; place-items: center; font-size: .7rem; }
-.seat.offline .seat-portrait { opacity: .6; }
-.seat.dead { opacity: .8; }
-.seat.dead .seat-name { text-decoration: line-through; color: var(--ivory-dim); }
 .seat.active .seat-portrait { box-shadow: 0 0 0 3px #ffd34d, 0 0 0 6px #8a5a10, 0 0 22px 8px #ffc83dcc; transform: scale(1.12); margin-bottom: 8px; z-index: 2; }
 .seat.active .seat-name { color: var(--orange-hi); }
 .seat.me .seat-name::after { content: ' ·'; color: var(--orange-hi); }
@@ -157,7 +163,7 @@ input:focus-visible, .btn:focus-visible, .seat:focus-visible { outline: 3px soli
 table { width: 100%; border-collapse: collapse; font-size: .92rem; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #f4ecd81a; vertical-align: middle; }
 td img, td svg { vertical-align: middle; display: inline-block; }
-.dead-row { opacity: .6; }
+.dead-row td:first-child { color: var(--ivory-dim); }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #8a8a8a; margin-left: auto; }
 .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 

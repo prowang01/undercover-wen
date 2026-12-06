@@ -245,7 +245,7 @@ export class Game {
   }
 
   /**
-   * « Garder les mêmes mots » : la paire est relue depuis l'état serveur (jamais depuis le client),
+   * « Garder les mêmes mots et lancer » : la paire est relue depuis l'état serveur (jamais depuis le client),
    * mot des civils → civils, mot des imposteurs → imposteurs. Même transition que `setWords`.
    * `expectedRound` écarte une commande périmée ; la garde de phase empêche un double lancement.
    */
@@ -254,7 +254,11 @@ export class Game {
     if (this.phase !== 'words') return fail('Ce n’est pas le moment de distribuer les mots.');
     if (!this.canDebriefOnly()) return fail('Aucune paire de mots à réutiliser.');
     const w = this.lastWords!;
-    return this.launchRound(w.civil, w.impostor);
+    const r = this.launchRound(w.civil, w.impostor);
+    // Une seule action : ordre et historique de manche préparés par launchRound, puis premier tour
+    // d'indices et son chrono directement, sans découverte de 10 s (les cartes restent consultables).
+    if (r.ok) this.startClues();
+    return r;
   }
 
   /** Paire active de la partie (organisateur uniquement, entre deux manches). */

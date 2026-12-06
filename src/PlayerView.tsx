@@ -161,7 +161,7 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
   return (
     <div className="player-layout">
       <header className="me-bar">
-        <Animal id={mePub.animal} size={52} className={me.alive ? '' : 'dim'} />
+        <Animal id={mePub.animal} size={52} eliminated={!me.alive} />
         <div>
           <strong>{mePub.name}</strong>
           <small>{me.alive ? 'Au camp' : 'Spectateur·rice'}</small>
@@ -342,7 +342,7 @@ function SecretCard({ open, setOpen, state, discovering }: { open: boolean; setO
                   <ul className="mates-list">
                     {mates.map((m) => (
                       <li key={m!.id} className={m!.alive ? '' : 'dead'}>
-                        <Animal id={m!.animal} size={28} className={m!.alive ? '' : 'dim'} /> {m!.name}{' '}
+                        <Animal id={m!.animal} size={28} eliminated={!m!.alive} offline={!m!.connected} /> {m!.name}{' '}
                         <small>{m!.alive ? '(en vie)' : '(éliminé·e)'}</small>
                       </li>
                     ))}
@@ -393,7 +393,7 @@ export function EndPanel({ state }: { state: ClientState }) {
       <ul className="reveal">
         {state.players.map((p) => (
           <li key={p.id} className={roles[p.id]}>
-            <Animal id={p.animal} size={32} className={p.alive ? '' : 'dim'} /> {p.name} — {roles[p.id] ? <span className={`rolechip ${roles[p.id]}`}>{roleLabel(roles[p.id])}</span> : '?'}
+            <Animal id={p.animal} size={32} eliminated={!p.alive} offline={!p.connected} /> {p.name} — {roles[p.id] ? <span className={`rolechip ${roles[p.id]}`}>{roleLabel(roles[p.id])}</span> : '?'}
           </li>
         ))}
       </ul>

@@ -38,30 +38,74 @@ const DEFAULT_FIT: [number, number, number] = [92, 4, 6];
 
 export const animalSrc = (id: string) => `/assets/wen-cartoon/web/${id}.webp`;
 
-export function Animal({ id, size = 72, className = '' }: { id: string; size?: number; className?: string }) {
+interface AnimalProps {
+  id: string;
+  size?: number;
+  className?: string;
+  /** État de jeu : éliminé (désaturé + croix). Indépendant de la connexion et du rôle. */
+  eliminated?: boolean;
+  /** Connexion : déconnecté (badge ambre). Indépendant de l'état de jeu. */
+  offline?: boolean;
+}
+
+/** Croix neutre (jamais liée à un rôle) : contour sombre + trait clair, lisible sur tout fond. */
+function Cross() {
+  return (
+    <svg className="medal-cross" viewBox="0 0 24 24" aria-hidden focusable="false">
+      <path d="M5 5L19 19M19 5L5 19" stroke="#0b0d14" strokeWidth="6" strokeLinecap="round" />
+      <path d="M5 5L19 19M19 5L5 19" stroke="#f4ecd8" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Connexion barrée sur pastille ambre. */
+function OfflineBadge({ size }: { size: number }) {
+  const d = Math.max(14, Math.round(size * 0.36));
+  return (
+    <span className="medal-offline" style={{ width: d, height: d }} title="Déconnecté" aria-hidden>
+      <svg viewBox="0 0 24 24" width="78%" height="78%" fill="none" stroke="#1d1200" strokeWidth="2.6" strokeLinecap="round">
+        <path d="M3.5 9.5a12 12 0 0 1 17 0M7 13a7 7 0 0 1 10 0M10.3 16.4a2.4 2.4 0 0 1 3.4 0" />
+        <path d="M4 4l16 16" strokeWidth="3" />
+      </svg>
+    </span>
+  );
+}
+
+export function Animal({ id, size = 72, className = '', eliminated = false, offline = false }: AnimalProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const name = ANIMALS.find((a) => a.id === id)?.name ?? id;
+  const states = [eliminated ? 'éliminé' : '', offline ? 'déconnecté' : ''].filter(Boolean).join(', ');
+  const label = states ? `${name} (${states})` : name;
+  const cls = `medal ${eliminated ? 'eliminated' : ''} ${className}`;
+  const overlays = (
+    <>
+      {eliminated && <Cross />}
+      {offline && <OfflineBadge size={size} />}
+    </>
+  );
   if (failed === id) {
     // Image manquante : pastille neutre avec l’initiale, sans couleur de rôle.
     return (
-      <span className={`medal portrait-missing ${className}`} style={{ width: size, height: size, fontSize: size * 0.45 }} role="img" aria-label={name}>
+      <span className={`${cls} portrait-missing`} style={{ width: size, height: size, fontSize: size * 0.45 }} role="img" aria-label={label}>
         {name.charAt(0)}
+        {overlays}
       </span>
     );
   }
   const fit = FIT[id] ?? DEFAULT_FIT;
   // Médaillon circulaire opaque ; l’image déborde légèrement (oreilles, bois) sans être coupée.
   return (
-    <span className={`medal ${className}`} style={{ width: size, height: size }}>
+    <span className={cls} style={{ width: size, height: size }}>
       <img
         src={animalSrc(id)}
-        alt={name}
+        alt={label}
         decoding="async"
         draggable={false}
         className="portrait"
         style={{ objectFit: 'contain', width: `${fit[0]}%`, height: `${fit[0]}%`, left: `${fit[1]}%`, top: `${fit[2]}%` }}
         onError={() => setFailed(id)}
       />
+      {overlays}
     </span>
   );
 }
