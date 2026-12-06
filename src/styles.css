@@ -333,3 +333,22 @@ td img, td svg { vertical-align: middle; display: inline-block; }
 .secret-role { border: 1px solid currentColor; border-radius: 10px; display: inline-block; padding: 2px 14px; background: #0000002e; }
 .secret-word { color: var(--ivory); font-weight: 700; }
 .secret-mates { color: var(--ivory); }
+
+/* ── Saisie et historique des indices ── */
+.clue-form { display: grid; gap: 6px; margin: 10px 0; }
+.clue-form .field input { font-size: 1.1rem; min-height: 48px; }
+.clue-history h3 { margin: 0 0 8px; }
+.clue-round { margin-top: 8px; }
+.clue-round > summary { cursor: pointer; font-weight: 700; padding: 8px 0; min-height: 44px; display: flex; align-items: center; }
+.clue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.clue-list li { display: grid; grid-template-columns: 26px 32px minmax(0, 8.5em) minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: #0003; }
+.clue-list li > * { min-width: 0; overflow-wrap: anywhere; }
+.clue-n { font-weight: 800; text-align: center; opacity: .8; }
+.clue-who { font-weight: 700; }
+.clue-list li.now { background: #ff8a2b44; outline: 2px solid var(--orange); }
+.clue-list li.todo { opacity: .55; }
+.clue-list li.skipped .clue-text { font-style: italic; opacity: .8; }
+@media (max-width: 520px) {
+  .clue-list li { grid-template-columns: 22px 28px minmax(0, 1fr); }
+  .clue-list li .clue-text { grid-column: 2 / -1; }
+}

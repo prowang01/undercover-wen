@@ -53,11 +53,14 @@ function schedule(g: Game) {
   if (old) clearTimeout(old);
   timers.delete(g.code);
   if (g.deadline === null) return;
+  const armedFor = g.deadline;
+  const armedGame = g.gameIndex;
   const delay = Math.max(0, g.deadline - Date.now()) + 20;
   timers.set(
     g.code,
     setTimeout(() => {
-      g.tick();
+      // Chrono périmé (phase, tour ou partie changés depuis son armement) : il n'agit jamais.
+      if (g.gameIndex === armedGame) g.tick(armedFor);
       g.touch();
       schedule(g);
       broadcast(g);
@@ -105,8 +108,8 @@ function handleAct(g: Game, who: Identity, msg: Record<string, unknown>): Action
     switch (msg.type) {
       case 'pickVictim':
         return g.pickVictim(who.id, typeof msg.targetId === 'string' ? msg.targetId : null);
-      case 'clueDone':
-        return Number.isInteger(msg.index) ? g.clueDone(who.id, msg.index as number) : { ok: false, error: 'Requête invalide.' };
+      case 'submitClue':
+        return Number.isInteger(msg.index) ? g.submitClue(who.id, msg.index as number, msg.text) : { ok: false, error: 'Requête invalide.' };
       case 'confirmVictim':
         return g.confirmVictim(who.id);
       case 'vote':

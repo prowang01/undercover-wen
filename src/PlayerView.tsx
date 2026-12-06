@@ -4,7 +4,7 @@ import { ANIMALS } from '../shared/animals';
 import { Animal } from './animals';
 import { Lobby } from './Lobby';
 import { removeToken, emitAck } from './socket';
-import { AnnouncementBanner, Camp, Countdown, CurrentSpeaker, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+import { AnnouncementBanner, Camp, ClueForm, ClueHistory, Countdown, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
 
 interface Props {
   state: ClientState;
@@ -174,8 +174,8 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
       <section className="panel phase">
         <div className="phase-head">
           <h2>{PHASE_LABEL[state.phase]}{state.round > 0 && state.phase !== 'ended' ? ` · Round ${state.round}` : ''}</h2>
-          {(state.phase === 'discovery' || state.phase === 'victim' || state.phase === 'debrief' || state.phase === 'vote') && (
-            <Countdown deadline={state.deadline} now={now} total={state.phase === 'vote' ? 15000 : state.phase === 'discovery' ? 10000 : state.phase === 'victim' ? 30000 : undefined} />
+          {(state.phase === 'discovery' || state.phase === 'clues' || state.phase === 'victim' || state.phase === 'debrief' || state.phase === 'vote') && (
+            <Countdown deadline={state.deadline} now={now} total={state.phase === 'vote' ? 15000 : state.phase === 'discovery' ? 10000 : state.phase === 'victim' ? 30000 : state.phase === 'clues' ? state.turnMs : undefined} />
           )}
         </div>
 
@@ -196,26 +196,7 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
         {state.phase === 'clues' && (
           <>
             <CurrentSpeaker state={state} meId={me.id} />
-            {myTurn && (
-              <button
-                className="btn btn-primary big"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  await run('clueDone', { index: state.currentIdx });
-                  setBusy(false);
-                }}
-              >
-                J’ai donné mon indice
-              </button>
-            )}
-            <ol className="order">
-              {state.order.map((id, i) => (
-                <li key={id} className={i === state.currentIdx ? 'now' : i < state.currentIdx ? 'done' : ''}>
-                  {byId(id)?.name}
-                </li>
-              ))}
-            </ol>
+            {myTurn && me.alive && <ClueForm key={`${state.round}-${state.currentIdx}`} state={state} act={act} />}
           </>
         )}
 
@@ -273,6 +254,8 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
         {err && <p className="error">{err}</p>}
       </section>
 
+      <ClueHistory state={state} />
+
       <section className="camp-wrap">
         <Camp
           players={state.players}
@@ -283,7 +266,7 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
           selectedId={selectedId}
           highlightIds={vs?.unanimous ? [vs.unanimous] : undefined}
           votedIds={state.votedIds}
-          order={state.phase === 'clues' ? state.order : undefined}
+          order={ORDER_PHASES.includes(state.phase) ? state.order : undefined}
           tag={(p) => {
             if (vs && p.alive && pickable?.includes(p.id)) return <b className="count">{vs.tally[p.id] ?? 0}/{vs.total}</b>;
             if (p.revealedRole) return <span className={`rolechip ${p.revealedRole}`}>{roleLabel(p.revealedRole)}</span>;

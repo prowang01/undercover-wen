@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Announcement, ClientState, PublicPlayer, Role } from '../shared/types';
+import { CLUE_SKIP_LABEL, MAX_CLUE_LENGTH, type ActionResult, type Announcement, type ClientState, type PublicPlayer, type Role } from '../shared/types';
 import { Animal } from './animals';
 import { ANIMALS } from '../shared/animals';
 
@@ -244,7 +244,7 @@ export function Camp({ players, activeId, meId, selectedId, pickable, onPick, ta
           <>
             <span className="seat-portrait">
               <Animal id={p.animal} size={layout.portrait} />
-              {pos >= 0 && p.alive && <span className="seat-order">{pos + 1}</span>}
+              {pos >= 0 && <span className="seat-order" title={`Passage n° ${pos + 1}`}>{pos + 1}</span>}
               {p.alive && votedIds?.includes(p.id) && (
                 <span className="seat-voted" title="A voté">
                   ✓<span className="sr-only">A voté</span>
@@ -375,7 +375,7 @@ export function CurrentSpeaker({ state, meId }: { state: ClientState; meId?: str
         <strong className="speaker-name">{mine ? 'C’est ton tour !' : `Au tour de ${p.name}`}</strong>
         {meId !== undefined && (
           <span className="speaker-msg">
-            {mine ? 'Donne ton indice sur Discord.' : 'Écoute son indice sur Discord.'}
+            {mine ? 'Donne ton indice sur Discord, puis saisis-le ci-dessous.' : 'Écoute son indice sur Discord.'}
           </span>
         )}
       </div>
@@ -398,5 +398,101 @@ export function ShuffleDeck() {
       </div>
       <p className="shuffle-text">Distribution des rôles…</p>
     </div>
+  );
+}
+
+/** Phases où l'ordre de passage de la manche reste affiché autour du camp. */
+export const ORDER_PHASES: ClientState['phase'][] = ['clues', 'victim', 'debrief', 'vote'];
+
+/** Saisie de l'indice par le joueur dont c'est le tour : un seul envoi par tour. */
+export function ClueForm({ state, act }: { state: ClientState; act: (type: string, payload?: Record<string, unknown>) => Promise<ActionResult> }) {
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const idx = state.currentIdx;
+  const trimmed = text.trim();
+  const send = async () => {
+    if (lock.current) return;
+    if (!trimmed) return setError('Écris ton indice avant de l’envoyer.');
+    if ([...trimmed].length > MAX_CLUE_LENGTH) return setError(`Indice trop long (${MAX_CLUE_LENGTH} caractères maximum).`);
+    lock.current = true;
+    setBusy(true);
+    const r = await act('submitClue', { index: idx, text });
+    lock.current = false;
+    setBusy(false);
+    if (r.ok) {
+      setText('');
+      setError('');
+    } else setError(r.error);
+  };
+  return (
+    <form
+      className="clue-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <label className="field">
+        <span>Ton indice</span>
+        <input
+          value={text}
+          maxLength={MAX_CLUE_LENGTH}
+          onChange={(e) => setText(e.target.value)}
+          autoComplete="off"
+          enterKeyHint="send"
+          aria-invalid={!!error}
+          autoFocus
+        />
+      </label>
+      <small className="muted">{[...text].length} / {MAX_CLUE_LENGTH}</small>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button type="submit" className="btn btn-primary big" disabled={busy || !trimmed}>
+        {busy ? 'Envoi…' : 'Envoyer mon indice'}
+      </button>
+    </form>
+  );
+}
+
+/** Résumé public des indices : manche actuelle ouverte, anciennes manches repliables. */
+export function ClueHistory({ state }: { state: ClientState }) {
+  const log = state.clueLog;
+  if (log.length === 0) return null;
+  const latest = log.length - 1;
+  const live = state.phase === 'clues';
+  return (
+    <section className="panel clue-history" aria-label="Indices de la partie">
+      <h3>Indices</h3>
+      {[...log.keys()].reverse().map((i) => {
+        const r = log[i];
+        const current = i === latest;
+        return (
+          <details key={`${r.round}-${i}`} open={current} className="clue-round">
+            <summary>
+              Manche {r.round}
+              {current && state.phase !== 'words' ? ' · en cours' : ''}
+            </summary>
+            <ol className="clue-list">
+              {r.entries.map((e, n) => {
+                const active = current && live && n === state.currentIdx;
+                const pending = e.clue === null && e.skip === null;
+                const cls = active ? 'now' : pending ? 'todo' : e.skip ? 'skipped' : 'done';
+                return (
+                  <li key={e.playerId} className={cls} aria-current={active ? 'step' : undefined}>
+                    <span className="clue-n">{n + 1}</span>
+                    <Animal id={e.animal} size={32} />
+                    <span className="clue-who">{e.name}</span>
+                    <span className="clue-text">
+                      {e.clue !== null ? e.clue : e.skip ? CLUE_SKIP_LABEL[e.skip] : active ? 'Joue en ce moment…' : 'À venir'}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </details>
+        );
+      })}
+    </section>
   );
 }

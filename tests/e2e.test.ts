@@ -20,7 +20,7 @@ const connect = (): Client => {
 };
 
 beforeAll(async () => {
-  server = spawn(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'server/index.ts'], { env: { ...process.env, PORT: String(PORT), UW_DISCOVERY_MS: '400', UW_SHUFFLE_MS: '300' } });
+  server = spawn(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'server/index.ts'], { env: { ...process.env, PORT: String(PORT), UW_DISCOVERY_MS: '400', UW_SHUFFLE_MS: '300', UW_TURN_MS: '1500' } });
   for (let i = 0; i < 150; i++) {
     try { if ((await fetch(`${URL}/healthz`)).ok) return; } catch { /* attente */ }
     await new Promise((r) => setTimeout(r, 100));
@@ -87,9 +87,12 @@ describe('multijoueur de bout en bout', () => {
     // le joueur attendu confirme lui-même ; un autre joueur est refusé
     const speaker = players.find((c) => c.state!.me!.id === host.state!.order[0])!;
     const notSpeaker = players.find((c) => c !== speaker)!;
-    expect((await emit<{ ok: boolean }>(notSpeaker.s, 'act', { type: 'clueDone', index: 0 })).ok).toBe(false);
-    expect((await emit<{ ok: boolean }>(speaker.s, 'act', { type: 'clueDone', index: 0 })).ok).toBe(true);
+    expect((await emit<{ ok: boolean }>(notSpeaker.s, 'act', { type: 'submitClue', index: 0, text: 'x' })).ok).toBe(false);
+    expect((await emit<{ ok: boolean }>(speaker.s, 'act', { type: 'submitClue', index: 0, text: '  <b>soleil</b>  ' })).ok).toBe(true);
     await until(notSpeaker, (s) => s.currentIdx === 1);
+    // historique public : texte brut, visible de tous, sans rôle ni mot
+    expect(notSpeaker.state!.clueLog[0].entries[0].clue).toBe('<b>soleil</b>');
+    expect(JSON.stringify(notSpeaker.state!.clueLog)).not.toMatch(/MOTCIVIL|MOTIMPO|impostor/);
     while (host.state!.phase === 'clues') {
       await emit(host.s, 'act', { type: 'nextPlayer' });
       await new Promise((r) => setTimeout(r, 40));
@@ -249,4 +252,39 @@ describe('enchaîner deux parties dans le même salon', () => {
     await until(host, (s) => s.phase === 'lobby' && s.gameIndex === 2);
     [host, back, ...ps].forEach((c) => c.s.disconnect());
   }, 30000);
+});
+
+describe('limite de temps par tour (serveur)', () => {
+  it('un tour sans indice expire seul, la reconnexion ne relance pas le délai, remise à zéro = plus de chrono', async () => {
+    const host = connect();
+    const created = await emit<{ code: string; adminToken: string }>(host.s, 'room:create', { maxPlayers: 4, impostors: 1 });
+    await emit(host.s, 'session:resume', { code: created.code, adminToken: created.adminToken });
+    const ps: Client[] = [];
+    for (let i = 0; i < 3; i++) {
+      const c = connect();
+      await emit(c.s, 'session:resume', { code: created.code });
+      c.token = (await emit<{ token: string }>(c.s, 'player:join', { name: `T${i}`, animal: ANIMAL[i] })).token;
+      ps.push(c);
+    }
+    await emit(host.s, 'act', { type: 'start' });
+    await emit(host.s, 'act', { type: 'setWords', civil: 'A', impostor: 'B' });
+    await until(host, (s) => s.phase === 'clues');
+    const first = host.state!.deadline!;
+    // reconnexion du joueur actif : l'échéance ne bouge pas
+    const speaker = ps.find((c) => c.state!.me!.id === host.state!.order[0])!;
+    speaker.s.disconnect();
+    const back = connect();
+    await emit(back.s, 'session:resume', { code: created.code, playerToken: speaker.token });
+    expect((await until(back, (s) => s.viewer === 'player')).deadline).toBe(first);
+    // expiration serveur : tour suivant, motif enregistré, nouveau délai
+    const st = await until(host, (s) => s.currentIdx === 1);
+    expect(st.clueLog[0].entries[0]).toMatchObject({ clue: null, skip: 'timeout' });
+    expect(st.deadline!).toBeGreaterThan(first);
+    // remise à zéro : l'ancien chrono ne fait plus rien
+    expect((await emit<{ ok: boolean }>(host.s, 'act', { type: 'restartGame' })).ok).toBe(true);
+    await new Promise((r) => setTimeout(r, 1800));
+    expect(host.state!.phase).toBe('lobby');
+    expect(host.state!.clueLog).toEqual([]);
+    [host, back, ...ps].forEach((c) => c.s.disconnect());
+  }, 20000);
 });

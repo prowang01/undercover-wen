@@ -12,6 +12,29 @@ export interface PublicPlayer {
   revealedRole?: Role;
 }
 
+/** Motif d'un passage sans indice. */
+export type ClueSkip = 'timeout' | 'host';
+export const CLUE_SKIP_LABEL: Record<ClueSkip, string> = {
+  timeout: 'Aucun indice — temps écoulé',
+  host: 'Tour passé par l’organisateur',
+};
+export const MAX_CLUE_LENGTH = 80;
+
+/** Un passage de la manche : identité figée au moment du tirage de l'ordre. */
+export interface ClueEntry {
+  playerId: string;
+  name: string;
+  animal: string;
+  /** Indice envoyé (texte brut). null tant que le joueur n'est pas passé, ou s'il a été passé sans indice. */
+  clue: string | null;
+  skip: ClueSkip | null;
+}
+export interface RoundClues {
+  round: number;
+  /** Dans l'ordre de passage prévu. */
+  entries: ClueEntry[];
+}
+
 export type Announcement =
   | { kind: 'victim'; round: number; victimId: string }
   | {
@@ -51,6 +74,10 @@ export interface ClientState {
   /** Ordre de passage des indices (ids), joueurs vivants du tour. */
   order: string[];
   currentIdx: number;
+  /** Durée maximale d'un tour d'indice (ms). */
+  turnMs: number;
+  /** Historique public des indices, une entrée par manche (aucun secret). */
+  clueLog: RoundClues[];
   voteStage: 1 | 2;
   candidates: string[] | null;
   ballots: { cast: number; total: number };

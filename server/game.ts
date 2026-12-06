@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { ANIMAL_IDS, MAX_PLAYERS } from '../shared/animals';
-import type { ActionResult, Announcement, Phase, Role } from '../shared/types';
+import { MAX_CLUE_LENGTH, type ActionResult, type Announcement, type ClueSkip, type Phase, type Role, type RoundClues } from '../shared/types';
 
 export const DEBRIEF_MS = 180_000;
 export const DEBRIEF_EXTEND_MS = 60_000;
@@ -10,6 +10,8 @@ export const VICTIM_MS = Number(process.env.UW_VICTIM_MS) || 30_000;
 /** Mise en scène du mélange initial (le serveur a déjà attribué les rôles, une seule fois). */
 export const SHUFFLE_MS = Number(process.env.UW_SHUFFLE_MS) || 2800;
 export const DISCOVERY_MS = Number(process.env.UW_DISCOVERY_MS) || 10_000;
+/** Durée maximale d'un tour d'indice (surchargeable pour les tests de bout en bout). */
+export const TURN_MS = Number(process.env.UW_TURN_MS) || 120_000;
 export const MIN_PLAYERS = 3;
 export const DEFAULT_MAX_PLAYERS = 12;
 
@@ -77,6 +79,9 @@ export class Game {
   deadline: number | null = null;
   order: string[] = [];
   currentIdx = 0;
+  turnMs = TURN_MS;
+  /** Historique public des indices, par manche (effacé à la remise à zéro). */
+  clueLog: RoundClues[] = [];
   lastFirst: string | null = null;
   /** Nombre de fois où chaque joueur a ouvert un round, sur toute la partie. */
   firstCounts = new Map<string, number>();
@@ -269,36 +274,77 @@ export class Game {
     this.order = [first, ...shuffle(ids.filter((id) => id !== first), this.rng)];
     this.currentIdx = 0;
     this.lastFirst = first;
+    this.clueLog.push({
+      round: this.round,
+      entries: this.order.map((id) => {
+        const p = this.player(id)!;
+        return { playerId: id, name: p.name, animal: p.animal, clue: null, skip: null };
+      }),
+    });
   }
 
   // ───────── indices ─────────
+  /** Journal de la manche en cours (null hors manche). */
+  private currentLog(): RoundClues | undefined {
+    return this.clueLog[this.clueLog.length - 1];
+  }
+
   /**
-   * L'organisateur passe au joueur suivant (ou, après le dernier, au choix des imposteurs).
-   * `expectedIdx` : indice vu par l'appelant ; s'il est périmé (déjà avancé par un autre clic),
-   * l'appel est sans effet — jamais deux joueurs sautés.
+   * Unique point de fin de tour : enregistre l'indice ou le motif de passage, avance d'un seul cran
+   * et relance les deux minutes du joueur suivant. Après le dernier passage, la phase reste ouverte
+   * (currentIdx = nombre de joueurs, plus de chrono) : seul l'organisateur ouvre le choix des imposteurs.
+   */
+  private endTurn(clue: string | null, skip: ClueSkip | null) {
+    const entry = this.currentLog()?.entries[this.currentIdx];
+    if (this.phase !== 'clues' || !entry) return;
+    entry.clue = clue;
+    entry.skip = skip;
+    this.currentIdx++;
+    this.deadline = this.currentIdx < this.order.length ? this.now() + this.turnMs : null;
+  }
+
+  /** Début de la phase d'indices : premier tour, deux minutes. */
+  private startClues() {
+    this.phase = 'clues';
+    this.currentIdx = 0;
+    this.deadline = this.order.length > 0 ? this.now() + this.turnMs : null;
+  }
+
+  /**
+   * L'organisateur passe le tour du joueur actif (« Tour passé par l'organisateur »),
+   * ou, une fois tous les passages terminés, ouvre le choix des imposteurs.
+   * `expectedIdx` : indice vu par l'appelant ; s'il est périmé (déjà avancé par un envoi,
+   * une expiration ou un autre clic), l'appel est sans effet — jamais deux joueurs sautés.
    */
   nextPlayer(expectedIdx?: number): ActionResult {
     if (this.phase !== 'clues') return fail('Pas en phase d’indices.');
     if (expectedIdx !== undefined && expectedIdx !== this.currentIdx) return ok;
-    if (this.currentIdx >= this.order.length - 1) {
+    if (this.currentIdx < this.order.length) this.endTurn(null, 'host');
+    else {
       this.phase = 'victim';
       this.victimPicks.clear();
       this.deadline = this.now() + VICTIM_MS;
-    } else {
-      this.currentIdx++;
     }
     return ok;
   }
 
   /**
-   * Le joueur attendu confirme son indice. Après le dernier, la phase d'indices reste ouverte
-   * (currentIdx = nombre de joueurs) : seul l'organisateur déclenche le choix des imposteurs.
+   * Le joueur vivant dont c'est le tour envoie son indice : enregistrement + fin de tour en une action.
+   * `expectedIdx` rattache la requête à un tour précis : une ancienne requête ou un double envoi est refusé
+   * sans rien écrire.
    */
-  clueDone(playerId: string, expectedIdx: number): ActionResult {
-    if (this.phase !== 'clues') return fail('Pas en phase d’indices.');
-    if (expectedIdx !== this.currentIdx) return ok; // double clic / clic simultané : déjà pris en compte
-    if (this.order[this.currentIdx] !== playerId) return fail('Ce n’est pas ton tour.');
-    this.currentIdx++;
+  submitClue(playerId: string, expectedIdx: number, textRaw: unknown): ActionResult {
+    if (this.phase !== 'clues') return fail('Ce n’est pas la phase des indices.');
+    if (!Number.isInteger(expectedIdx) || expectedIdx !== this.currentIdx || this.currentIdx >= this.order.length)
+      return fail('Ce tour est déjà terminé.');
+    const p = this.player(playerId);
+    if (!p || !p.alive || this.order[this.currentIdx] !== playerId) return fail('Ce n’est pas ton tour.');
+    if (this.deadline !== null && this.now() >= this.deadline) return fail('Le temps est écoulé pour ce tour.');
+    if (typeof textRaw !== 'string') return fail('Indice invalide.');
+    const text = cleanText(textRaw, 10_000);
+    if (!text) return fail('Écris ton indice avant de l’envoyer.');
+    if ([...text].length > MAX_CLUE_LENGTH) return fail(`Indice trop long (${MAX_CLUE_LENGTH} caractères maximum).`);
+    this.endTurn(text, null);
     return ok;
   }
 
@@ -511,6 +557,7 @@ export class Game {
     this.deadline = null; // le serveur annule le timer au commit
     this.order = [];
     this.currentIdx = 0;
+    this.clueLog = [];
     this.lastFirst = null;
     this.firstCounts.clear();
     this.victimPicks.clear();
@@ -525,17 +572,21 @@ export class Game {
   }
 
   // ───────── temps ─────────
-  /** Échéance serveur : à appeler quand `deadline` est atteinte. */
-  tick(): void {
+  /**
+   * Échéance serveur : à appeler quand `deadline` est atteinte.
+   * `armedFor` : échéance pour laquelle le chrono a été armé ; si elle a changé (phase, tour, remise à zéro),
+   * ce chrono est périmé et n'agit pas.
+   */
+  tick(armedFor?: number): void {
     if (this.deadline === null || this.now() < this.deadline) return;
+    if (armedFor !== undefined && armedFor !== this.deadline) return;
     if (this.phase === 'shuffle') {
       this.rolesRevealed = true;
       this.phase = 'discovery';
       this.deadline = this.now() + DISCOVERY_MS;
-    } else if (this.phase === 'discovery') {
-      this.phase = 'clues';
-      this.deadline = null;
-    } else if (this.phase === 'victim') this.resolveVictimOnExpiry();
+    } else if (this.phase === 'discovery') this.startClues();
+    else if (this.phase === 'clues') this.endTurn(null, 'timeout');
+    else if (this.phase === 'victim') this.resolveVictimOnExpiry();
     else if (this.phase === 'debrief') this.startVote();
     else if (this.phase === 'vote') this.closeVote();
   }

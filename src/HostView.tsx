@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ActionResult, ClientState } from '../shared/types';
 import { Animal } from './animals';
-import { AnnouncementBanner, Camp, Countdown, CopyButton, CurrentSpeaker, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+import { AnnouncementBanner, Camp, ClueHistory, Countdown, CopyButton, CurrentSpeaker, ORDER_PHASES, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
 import { EndPanel } from './PlayerView';
 import { Lobby } from './Lobby';
 
@@ -27,7 +27,8 @@ export function HostView({ state, now, act, adminLink }: Props) {
     return r.ok;
   };
 
-  const last = state.phase === 'clues' && state.currentIdx >= state.order.length - 1;
+  const cluesDone = state.phase === 'clues' && state.currentIdx >= state.order.length;
+  const activeName = state.phase === 'clues' ? byId(state.order[state.currentIdx])?.name : undefined;
 
   return (
     <div className="host-layout">
@@ -44,8 +45,8 @@ export function HostView({ state, now, act, adminLink }: Props) {
             {state.round > 0 && state.phase !== 'ended' ? ` · Round ${state.round}` : ''}
           </h2>
         </div>
-        {(state.phase === 'shuffle' || state.phase === 'discovery' || state.phase === 'debrief' || state.phase === 'vote') && (
-          <Countdown deadline={state.deadline} now={now} total={state.phase === 'vote' ? 15000 : state.phase === 'discovery' ? 10000 : state.phase === 'shuffle' ? 2800 : 180000} />
+        {(state.phase === 'shuffle' || state.phase === 'discovery' || state.phase === 'clues' || state.phase === 'debrief' || state.phase === 'vote') && (
+          <Countdown deadline={state.deadline} now={now} total={state.phase === 'vote' ? 15000 : state.phase === 'discovery' ? 10000 : state.phase === 'shuffle' ? 2800 : state.phase === 'clues' ? state.turnMs : 180000} />
         )}
       </header>
 
@@ -78,7 +79,7 @@ export function HostView({ state, now, act, adminLink }: Props) {
           <Camp
             players={state.players}
             activeId={activeId}
-            order={state.phase === 'clues' ? state.order : undefined}
+            order={ORDER_PHASES.includes(state.phase) ? state.order : undefined}
             statusAlways
             votedIds={state.votedIds}
             highlightIds={host.victim?.unanimous ? [host.victim.unanimous] : undefined}
@@ -144,16 +145,15 @@ export function HostView({ state, now, act, adminLink }: Props) {
           {state.phase === 'clues' && (
             <>
               <CurrentSpeaker state={state} />
-              <ol className="order">
-                {state.order.map((id, i) => (
-                  <li key={id} className={i === state.currentIdx ? 'now' : i < state.currentIdx ? 'done' : ''}>
-                    {byId(id)?.name}
-                  </li>
-                ))}
-              </ol>
-              <button className="btn btn-primary big" onClick={() => run('nextPlayer', { index: state.currentIdx })}>
-                {last ? 'Passer au choix des imposteurs' : 'Indice donné → Joueur suivant'}
-              </button>
+              {cluesDone ? (
+                <button className="btn btn-primary big" onClick={() => run('nextPlayer', { index: state.currentIdx })}>
+                  Passer au choix des imposteurs
+                </button>
+              ) : (
+                <button className="btn" onClick={() => run('nextPlayer', { index: state.currentIdx })}>
+                  Passer le tour de {activeName}
+                </button>
+              )}
             </>
           )}
 
@@ -213,6 +213,8 @@ export function HostView({ state, now, act, adminLink }: Props) {
         </section>
       </div>
       )}
+
+      {state.phase !== 'lobby' && <ClueHistory state={state} />}
 
       {state.phase !== 'lobby' && (
       <section className="panel">

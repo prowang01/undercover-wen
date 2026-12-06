@@ -32,6 +32,8 @@ export function viewFor(g: Game, who: Identity, now: number): ClientState {
     deadline: g.deadline,
     order: g.order,
     currentIdx: g.currentIdx,
+    turnMs: g.turnMs,
+    clueLog: g.clueLog,
     voteStage: g.voteStage,
     candidates: g.candidates,
     ballots: {

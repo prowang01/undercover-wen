@@ -29,6 +29,11 @@
 ## Itération « conditions de victoire »
 - Règle unique (imposteurs ≥ civils vivants → imposteurs ; 0 imposteur → civils), vérifiée après l'attaque, après le vote, avant tout nouveau round ; fin automatique et synchronisée ; fin manuelle supprimée ; vote blanc en tête → aucune élimination. 64 tests.
 
+## Itération « lot 1 : indices saisis, historique, limite de tour »
+- Saisie de l'indice dans l'app (`submitClue` = enregistrement + fin de tour atomiques), historique public par manche (`clueLog`, repliable, sans secret), numéros de passage conservés jusqu'au vote, tour limité à 2 min côté serveur (expiration → « Aucun indice — temps écoulé », passage organisateur → « Tour passé par l'organisateur »), chronos périmés neutralisés (`tick(armedFor)` + `gameIndex`).
+- Tests : 81 (dont 17 nouveaux cas de tour : permissions, validation, doubles envois, concurrence envoi/expiration/passage manuel, reconnexion, ancien chrono après remise à zéro, historique) avec horloge simulée ; e2e avec `UW_TURN_MS=1500`.
+- Non fait (hors lot) : interruption de partie, manches « débrief et vote », réutilisation des mots, refonte des indicateurs de connexion/élimination. Vérification navigateur (PC/mobile) non réalisée dans cette session : aucun outil navigateur disponible.
+
 ## Non fait / à faire
 - **Déploiement réel** : aucun accès hébergeur dans cet environnement (pas de CLI/identifiants). Étapes dans le README.
 - Test avec de vrais joueurs sur téléphones et réseaux variés (à faire avant la soirée).

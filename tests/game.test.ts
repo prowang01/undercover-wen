@@ -359,7 +359,7 @@ describe('découverte et ordre des indices', () => {
     expect(order.sort()).toEqual(g.alive().map((p) => p.id).sort());
     const seen: string[] = [];
     while (g.phase === 'clues') {
-      seen.push(g.currentPlayerId!);
+      if (g.currentPlayerId) seen.push(g.currentPlayerId);
       g.nextPlayer();
     }
     expect(seen).toEqual(g.order);
@@ -668,62 +668,212 @@ describe('mélange initial et nouvelle partie', () => {
   });
 });
 
-describe('indices confirmés par le joueur', () => {
+describe('indices saisis par le joueur', () => {
   const toClues = (n = 6) => {
     const ctx = setup(n, 1);
     ctx.g.setWords('A', 'B');
     clues(ctx.g);
     return ctx;
   };
-  it('seul le joueur attendu peut confirmer', () => {
+  const send = (g: Game, text = 'plage') => g.submitClue(g.order[g.currentIdx], g.currentIdx, text);
+
+  it('seul le joueur vivant attendu peut envoyer ; rien n’est écrit sinon', () => {
     const { g } = toClues();
-    const other = g.order[1];
-    expect(g.clueDone(other, 0).ok).toBe(false);
+    expect(g.submitClue(g.order[1], 0, 'x').ok).toBe(false);
+    expect(g.submitClue('inconnu', 0, 'x').ok).toBe(false);
     expect(g.currentIdx).toBe(0);
-    expect(g.clueDone(g.order[0], 0).ok).toBe(true);
+    expect(g.clueLog[0].entries.every((e) => e.clue === null && e.skip === null)).toBe(true);
+    expect(g.submitClue(g.order[0], 0, 'soleil').ok).toBe(true);
     expect(g.currentIdx).toBe(1);
+    expect(g.clueLog[0].entries[0]).toMatchObject({ playerId: g.order[0], clue: 'soleil', skip: null });
   });
-  it('double clic du joueur : un seul passage', () => {
+  it('refuse une phase qui n’est pas celle des indices', () => {
+    const { g } = setup(5, 1);
+    g.setWords('A', 'B');
+    expect(g.submitClue(g.order[0], 0, 'x').ok).toBe(false); // mélange
+  });
+  it('valide le texte : vide, espaces, trop long, non-texte ; accepte 80 caractères', () => {
+    const { g } = toClues();
+    for (const bad of ['', '   ', '\n\t', 42, null, undefined, { a: 1 }, 'a'.repeat(81)])
+      expect(g.submitClue(g.order[0], 0, bad).ok, String(bad)).toBe(false);
+    expect(g.currentIdx).toBe(0);
+    expect(g.submitClue(g.order[0], 0, `  ${'é'.repeat(80)}  `).ok).toBe(true);
+    expect(g.clueLog[0].entries[0].clue).toBe('é'.repeat(80));
+  });
+  it('conserve le texte tel quel (aucune interprétation HTML côté serveur)', () => {
+    const { g } = toClues();
+    send(g, '<img src=x onerror=alert(1)>');
+    expect(g.clueLog[0].entries[0].clue).toBe('<img src=x onerror=alert(1)>');
+  });
+  it('double envoi et ancienne requête : un seul passage, rien écrit dans un autre tour', () => {
     const { g } = toClues();
     const first = g.order[0];
-    g.clueDone(first, 0);
-    expect(g.clueDone(first, 0).ok).toBe(true); // sans effet
+    expect(g.submitClue(first, 0, 'un').ok).toBe(true);
+    expect(g.submitClue(first, 0, 'deux').ok).toBe(false);
+    expect(g.submitClue(first, 1, 'trois').ok).toBe(false); // pas son tour
     expect(g.currentIdx).toBe(1);
+    expect(g.clueLog[0].entries.map((e) => e.clue)).toEqual(['un', null, null, null, null, null]);
   });
-  it('clic simultané joueur + organisateur : personne n’est sauté', () => {
+  it('envoi + passage organisateur simultanés : une seule avancée', () => {
     const { g } = toClues();
-    g.clueDone(g.order[0], 0);
-    expect(g.nextPlayer(0).ok).toBe(true); // l'organisateur avait vu l'indice 0 : périmé
+    expect(g.nextPlayer(0).ok).toBe(true);
+    expect(g.submitClue(g.order[0], 0, 'tard').ok).toBe(false);
     expect(g.currentIdx).toBe(1);
-    g.nextPlayer(1); // organisateur d'abord
-    expect(g.clueDone(g.order[1], 1).ok).toBe(true); // joueur ensuite : périmé
+    expect(g.clueLog[0].entries[0]).toMatchObject({ clue: null, skip: 'host' });
+    // l'inverse : joueur d'abord, organisateur périmé ensuite
+    g.submitClue(g.order[1], 1, 'ok');
+    expect(g.nextPlayer(1).ok).toBe(true);
     expect(g.currentIdx).toBe(2);
+    expect(g.clueLog[0].entries[1].clue).toBe('ok');
   });
-  it('l’organisateur peut passer un joueur absent', () => {
-    const { g } = toClues();
-    g.nextPlayer(0);
+  it('un joueur déconnecté garde son tour ; le délai ne redémarre pas', () => {
+    const { g, advance } = toClues();
+    const dl = g.deadline;
+    expect(dl).not.toBeNull();
+    g.setConnected(g.order[0], false);
+    advance(50_000);
+    g.tick();
+    g.setConnected(g.order[0], true); // reconnexion
+    expect(g.currentIdx).toBe(0);
+    expect(g.deadline).toBe(dl);
+    expect(g.submitClue(g.order[0], 0, 'de retour').ok).toBe(true);
+  });
+  it('chaque tour dure 2 minutes : expiration, enregistrement et passage au suivant', () => {
+    const { g, advance } = toClues();
+    expect(g.deadline! - (g as unknown as { now: () => number }).now()).toBe(120_000);
+    advance(119_000);
+    g.tick();
+    expect(g.currentIdx).toBe(0);
+    advance(1_001);
+    g.tick();
+    expect(g.currentIdx).toBe(1);
+    expect(g.clueLog[0].entries[0]).toMatchObject({ clue: null, skip: 'timeout' });
+    expect(g.deadline! - (g as unknown as { now: () => number }).now()).toBe(120_000); // nouveau délai complet
+    g.tick();
+    expect(g.currentIdx).toBe(1); // un second tick ne saute personne
+  });
+  it('envoi refusé une fois le délai écoulé', () => {
+    const { g, advance } = toClues();
+    advance(120_001);
+    expect(send(g).ok).toBe(false);
+    g.tick();
     expect(g.currentIdx).toBe(1);
   });
-  it('tous passent une fois ; après le dernier, seule la commande organisateur ouvre la victime', () => {
-    const { g } = toClues(4);
-    const spoken: string[] = [];
-    for (let i = 0; i < 4; i++) {
-      spoken.push(g.order[g.currentIdx]);
-      expect(g.clueDone(g.order[g.currentIdx], g.currentIdx).ok).toBe(true);
-    }
-    expect(new Set(spoken).size).toBe(4);
-    expect(g.phase).toBe('clues'); // pas de passage automatique
+  it('expiration + passage organisateur : une seule avancée', () => {
+    const { g, advance } = toClues();
+    advance(120_001);
+    g.tick(); // expiration
+    expect(g.nextPlayer(0).ok).toBe(true); // organisateur périmé
+    expect(g.currentIdx).toBe(1);
+    expect(g.clueLog[0].entries[1].skip).toBeNull();
+  });
+  it('après le dernier passage : plus de chrono, seul l’organisateur ouvre la victime', () => {
+    const { g, advance } = toClues(4);
+    for (let i = 0; i < 4; i++) expect(send(g, `i${i}`).ok).toBe(true);
+    expect(g.phase).toBe('clues');
     expect(g.currentIdx).toBe(4);
-    expect(g.clueDone(g.order[3], 4).ok).toBe(false);
+    expect(g.deadline).toBeNull();
+    advance(500_000);
+    g.tick();
+    expect(g.phase).toBe('clues');
+    expect(g.submitClue(g.order[3], 4, 'x').ok).toBe(false);
     expect(g.nextPlayer(4).ok).toBe(true);
     expect(g.phase).toBe('victim');
   });
-  it('l’organisateur sur le dernier joueur ouvre directement le choix des imposteurs', () => {
+  it('l’organisateur peut passer tout le monde : motif enregistré', () => {
     const { g } = toClues(3);
     g.nextPlayer(0);
     g.nextPlayer(1);
     g.nextPlayer(2);
+    expect(g.phase).toBe('clues');
+    expect(g.clueLog[0].entries.every((e) => e.skip === 'host')).toBe(true);
+    g.nextPlayer(3);
     expect(g.phase).toBe('victim');
+  });
+  it('un ancien chrono n’agit jamais après remise à zéro ni sur la partie suivante', () => {
+    const { g, advance } = toClues();
+    const armed = g.deadline!;
+    g.restartGame();
+    expect(g.deadline).toBeNull();
+    expect(g.clueLog).toEqual([]);
+    advance(500_000);
+    g.tick(armed);
+    expect(g.phase).toBe('lobby');
+    // nouvelle partie, nouveau tour 0 : l'ancien chrono armé ne le touche pas
+    expect(g.start().ok).toBe(true);
+    g.setWords('C', 'D');
+    clues(g);
+    const fresh = g.deadline!;
+    expect(fresh).not.toBe(armed);
+    g.tick(armed);
+    expect(g.currentIdx).toBe(0);
+    expect(g.deadline).toBe(fresh);
+  });
+  it('un chrono armé pour un tour précédent n’avance pas le tour suivant', () => {
+    const { g, advance } = toClues();
+    const armed = g.deadline!;
+    advance(10_000);
+    send(g); // tour 1 démarre avec une échéance plus lointaine
+    advance(110_001); // l'ancienne échéance est dépassée, pas la nouvelle
+    g.tick(armed);
+    expect(g.currentIdx).toBe(1);
+  });
+});
+
+describe('historique public des indices', () => {
+  const toClues = (n = 5, imp = 1) => {
+    const ctx = setup(n, imp);
+    ctx.g.setWords('A', 'B');
+    clues(ctx.g);
+    return ctx;
+  };
+  it('enregistre ordre prévu, identité, indices et motifs', () => {
+    const { g } = toClues(4);
+    const planned = [...g.order];
+    expect(g.clueLog[0].round).toBe(1);
+    expect(g.clueLog[0].entries.map((e) => e.playerId)).toEqual(planned);
+    g.submitClue(g.order[0], 0, 'chaud');
+    g.nextPlayer(1);
+    const e = g.clueLog[0].entries;
+    expect(e[0]).toMatchObject({ name: g.player(planned[0])!.name, animal: g.player(planned[0])!.animal, clue: 'chaud', skip: null });
+    expect(e[1]).toMatchObject({ clue: null, skip: 'host' });
+    expect(e[2]).toMatchObject({ clue: null, skip: null });
+  });
+  it('un joueur éliminé ensuite reste dans l’historique ; les manches s’empilent ; l’ordre n’est pas recalculé', () => {
+    const { g } = setup(7, 1);
+    g.setWords('A', 'B');
+    clues(g);
+    const order1 = [...g.order];
+    while (g.phase === 'clues') g.nextPlayer();
+    const civ = g.aliveCivils()[0];
+    g.pickVictim(g.aliveImpostors()[0].id, civ.id);
+    g.confirmVictim(g.aliveImpostors()[0].id);
+    expect(g.player(civ.id)!.alive).toBe(false);
+    expect(g.order).toEqual(order1); // numéros conservés pendant débrief et vote
+    g.skipDebrief();
+    expect(g.order).toEqual(order1);
+    g.closeVote();
+    expect(g.phase).toBe('words');
+    g.setWords('C', 'D');
+    expect(g.clueLog).toHaveLength(2);
+    expect(g.clueLog[0].entries.map((e) => e.playerId)).toEqual(order1);
+    expect(g.clueLog[1].round).toBe(2);
+    expect(g.clueLog[1].entries.map((e) => e.playerId)).not.toContain(civ.id);
+  });
+  it('une nouvelle partie dans le même salon efface l’historique', () => {
+    const { g } = toClues();
+    g.nextPlayer(0);
+    g.restartGame();
+    expect(g.clueLog).toEqual([]);
+    g.start();
+    expect(viewFor(g, { kind: 'visitor' }, 0).clueLog).toEqual([]);
+  });
+  it('rien de secret dans l’historique envoyé à un visiteur ou à un joueur', () => {
+    const { g } = toClues(5, 2);
+    g.submitClue(g.order[0], 0, 'plage');
+    const json = JSON.stringify(viewFor(g, { kind: 'visitor' }, 0).clueLog);
+    expect(json).not.toMatch(/impostor|civil|"word"|Désert/);
+    expect(Object.keys(viewFor(g, { kind: 'visitor' }, 0).clueLog[0].entries[0]).sort()).toEqual(['animal', 'clue', 'name', 'playerId', 'skip']);
   });
 });
 
