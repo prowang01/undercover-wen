@@ -1,25 +1,35 @@
+/**
+ * Catalogue des portraits (charte Wen, permanents) : l’id est aussi le nom du fichier
+ * public/assets/wen/animaux/<id>.webp. Le même id sert au salon, au camp, au carnet et à la carte privée.
+ * La capacité d’un salon (MAX_PLAYERS, shared/types.ts) est indépendante de la taille de ce catalogue ;
+ * un test vérifie seulement qu’il y a au moins autant d’animaux que de places.
+ */
 export const ANIMALS = [
+  { id: 'alligator', name: 'Alligator' },
+  { id: 'boeuf', name: 'Bœuf' },
+  { id: 'carpe-koi', name: 'Carpe koï' },
+  { id: 'cerf-sika', name: 'Cerf sika' },
+  { id: 'cheval', name: 'Cheval' },
+  { id: 'chevre', name: 'Chèvre' },
+  { id: 'chien', name: 'Chien' },
+  { id: 'cochon', name: 'Cochon' },
+  { id: 'coq', name: 'Coq' },
+  { id: 'dragon', name: 'Dragon' },
+  { id: 'elephant', name: 'Éléphant' },
+  { id: 'faisan-dore', name: 'Faisan doré' },
+  { id: 'grue', name: 'Grue' },
+  { id: 'lapin-jade', name: 'Lapin de jade' },
+  { id: 'leopard-des-neiges', name: 'Léopard des neiges' },
+  { id: 'ours-a-collier', name: 'Ours à collier' },
+  { id: 'panda', name: 'Panda' },
+  { id: 'panda-roux', name: 'Panda roux' },
+  { id: 'pangolin', name: 'Pangolin' },
+  { id: 'paon', name: 'Paon' },
+  { id: 'rat', name: 'Rat' },
   { id: 'renard', name: 'Renard' },
-  { id: 'loup', name: 'Loup' },
-  { id: 'ours', name: 'Ours' },
-  { id: 'hibou', name: 'Hibou' },
-  { id: 'lapin', name: 'Lapin' },
-  { id: 'cerf', name: 'Cerf' },
-  { id: 'raton', name: 'Raton laveur' },
-  { id: 'herisson', name: 'Hérisson' },
-  { id: 'chat', name: 'Chat sauvage' },
-  { id: 'grenouille', name: 'Grenouille' },
-  { id: 'sanglier', name: 'Sanglier' },
-  { id: 'ecureuil', name: 'Écureuil' },
-  { id: 'chauve', name: 'Chauve-souris' },
-  { id: 'blaireau', name: 'Blaireau' },
-  { id: 'loutre', name: 'Loutre' },
-  { id: 'lynx', name: 'Lynx' },
-  { id: 'elan', name: 'Élan' },
-  { id: 'souris', name: 'Souris' },
-  { id: 'corbeau', name: 'Corbeau' },
-  { id: 'canard', name: 'Canard' },
+  { id: 'serpent', name: 'Serpent' },
+  { id: 'singe', name: 'Singe' },
+  { id: 'tigre', name: 'Tigre' },
 ] as const;
 
 export const ANIMAL_IDS: string[] = ANIMALS.map((a) => a.id);
-export const MAX_PLAYERS = ANIMALS.length;

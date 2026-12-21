@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import type { PublicPlayer } from '../shared/types';
 import { Animal } from './animals';
 import { PHONE_QUERY, useMedia } from './ui';
+import { CAMP_BG, EVENT_TITLE } from './theme';
+import { WenLogo } from './brand';
 
 interface CampProps {
   players: PublicPlayer[];
@@ -19,7 +21,10 @@ interface CampProps {
   votedIds?: string[];
 }
 
-/** Foyer de camp-night.webp : fraction de l’image (le décor est en `cover` ancré sur le foyer) et emprise en px d’image (1672×941). */
+/**
+ * Foyer du décor (camp classique et camp de Noël : même image 1672×941, même foyer) : fraction de l’image
+ * (le décor est en `cover` ancré sur le foyer) et emprise en px d’image.
+ */
 const IMG_W = 1672;
 const IMG_H = 941;
 const FIRE_Y = 0.52;
@@ -67,7 +72,7 @@ export function computeCampLayout(W: number, H: number, n: number, o: CampLayout
   const cx = W / 2;
   const cy = FIRE_Y * H;
 
-  const attempt = (d: ReturnType<typeof seatDims>) => {
+  const attempt = (d: ReturnType<typeof seatDims>, inner: number, turn: number) => {
     const { seatW, heights } = d;
     const hAvg = heights.reduce((a, b) => a + b, 0) / Math.max(1, n);
     // Sur téléphone (scène haute, image agrandie), l’exclusion autour du foyer est réduite pour garder un anneau.
@@ -85,8 +90,8 @@ export function computeCampLayout(W: number, H: number, n: number, o: CampLayout
     const ryT = Math.max(ey + 4, (Math.min(cy, H - cy) - hMax / 2 - 12) * spread);
     const rxT = Math.max(ex + 4, Math.min(W / 2 - seatW / 2 - 8, ryT * 1.8) * spread);
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-      const ring = n > 8 ? (i % 2 ? 0.72 : 1) : 1;
+      const a = ((i + turn) / n) * Math.PI * 2 - Math.PI / 2;
+      const ring = n > 8 ? (i % 2 ? inner : 1) : 1;
       pts.push({ x: cx + Math.cos(a) * Math.max(ex + 4, rxT * ring), y: cy + Math.sin(a) * Math.max(ey + 4, ryT * ring) });
     }
     let clean = false;
@@ -139,13 +144,26 @@ export function computeCampLayout(W: number, H: number, n: number, o: CampLayout
     return pts;
   };
 
+  // Disposition initiale [rayon de l’anneau intérieur, décalage angulaire en sièges]. Au-delà de 20 joueurs, un seul
+  // départ ne converge pas toujours sans recouvrement : deux autres sont essayés avant de réduire les sièges.
+  // Jusqu’à 20 joueurs, le placement est inchangé.
+  const starts: [number, number][] =
+    n > 20
+      ? [
+          [0.72, 0],
+          [0.62, 0],
+          [0.82, 0.5],
+        ]
+      : [[0.72, 0]];
   const kMin = 0.5;
   let d = seatDims(1, o);
   let pts: { x: number; y: number }[] | null = null;
-  for (let k = 1; k >= kMin - 1e-9; k -= 0.05) {
+  for (let k = 1; k >= kMin - 1e-9 && !pts; k -= 0.05) {
     d = seatDims(k, o);
-    pts = attempt(d);
-    if (pts) break;
+    for (const [inner, turn] of starts) {
+      pts = attempt(d, inner, turn);
+      if (pts) break;
+    }
   }
   let grid = false;
   if (!pts) {
@@ -275,14 +293,23 @@ export function Camp({ players, activeId, meId, selectedId, pickable, onPick, ta
     [W, H, n, phone, nameKey, statusLines],
   );
   // Hauteur minimale du camp sur PC (selon le nombre de joueurs) : sous ce seuil, la colonne défile au lieu de superposer.
+  // Au-delà de 20 joueurs, +6 px par joueur (500 px à 25) pour garder l’anneau autour du feu.
   const stageStyle = !phone
-    ? { minHeight: 280 + Math.max(0, n - 6) * 10 }
+    ? { minHeight: 280 + Math.max(0, n - 6) * 10 + Math.max(0, n - 20) * 6 }
     : { height: n <= 6 ? 'clamp(340px, 100vw, 480px)' : n <= 12 ? 'clamp(440px, 130vw, 660px)' : 'clamp(600px, 190vw, 900px)' };
   return (
     <>
-      <p className="camp-count" role="status">
-        {campSummary(players)}
-      </p>
+      <div className="camp-head">
+        {EVENT_TITLE && (
+          <span className="camp-title">
+            <WenLogo size={24} />
+            {EVENT_TITLE}
+          </span>
+        )}
+        <p className="camp-count" role="status">
+          {campSummary(players)}
+        </p>
+      </div>
       <div className="camp-stage" ref={ref} style={stageStyle}>
         {layout && (
           <div
@@ -291,7 +318,9 @@ export function Camp({ players, activeId, meId, selectedId, pickable, onPick, ta
             data-grid={layout.grid || undefined}
             style={{ width: W, height: H, ['--sw' as string]: `${layout.seatW}px`, ['--fs' as string]: `${layout.fs}px` }}
           >
-            <div className="camp-bg" aria-hidden />
+            <div className="camp-bg" style={{ backgroundImage: `url('${CAMP_BG}')` }} aria-hidden />
+            <span className="camp-orn camp-orn-tl" aria-hidden />
+            <span className="camp-orn camp-orn-br" aria-hidden />
             {players.map((p, i) => {
               const { x, y } = layout.seats[i] ?? { x: 0, y: 0 };
               const clickable = !phone && !!onPick && !!pickable?.includes(p.id);

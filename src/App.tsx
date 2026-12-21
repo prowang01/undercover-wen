@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { emitAck, loadToken, saveToken, socket, useRoom, useServerNow } from './socket';
 import { HostView } from './HostView';
 import { PlayerView } from './PlayerView';
-import { Fire } from './ui';
-import { MAX_PLAYERS } from '../shared/animals';
+import { Brand, SiteHeader } from './brand';
+import { MAX_PLAYERS } from '../shared/types';
 
 const ROOM_RE = /^\/r\/([A-Za-z]{5})\/?$/;
 
@@ -25,13 +25,18 @@ export default function App() {
   const m = ROOM_RE.exec(path);
   const clean = path.replace(/\/+$/, '');
   let page: ReactNode;
+  let isHome = false;
   if (m) page = <Room code={m[1].toUpperCase()} />;
   else if (clean === '/create') page = <CreatePage />;
   else if (clean === '/join') page = <JoinPage />;
-  else page = <Home />;
+  else {
+    page = <Home />;
+    isHome = true;
+  }
   return (
     <div className="app">
       <div className="stars" aria-hidden />
+      {!isHome && <SiteHeader />}
       <main className="shell">{page}</main>
     </div>
   );
@@ -40,8 +45,7 @@ export default function App() {
 function Home() {
   return (
     <div className="home">
-      <Fire />
-      <h1>Undercover Wen</h1>
+      <Brand hero />
       <p className="tagline">
         Un mot secret, des imposteurs et des amis à démasquer.
         <br />

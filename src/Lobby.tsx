@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
-import type { ActionResult, ClientState } from '../shared/types';
-import { MAX_PLAYERS } from '../shared/animals';
+import { MAX_PLAYERS, type ActionResult, type ClientState } from '../shared/types';
 import { Animal } from './animals';
 
 interface Props {

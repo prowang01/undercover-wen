@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
 import { io, type Socket } from 'socket.io-client';
-import type { ClientState } from '../shared/types';
+import { MAX_PLAYERS, type ClientState } from '../shared/types';
+import { ANIMAL_IDS } from '../shared/animals';
 
 // Harnais des tests par sockets.
 // - Le serveur écoute sur un port libre choisi à chaque exécution (pas de port fixe qui collisionne
@@ -132,7 +133,7 @@ describe('multijoueur de bout en bout', () => {
     await emit(host.s, 'session:resume', { code: created.code, adminToken: created.adminToken });
     await until(host, (s) => s.viewer === 'host');
 
-    const animals = ['renard', 'loup', 'ours', 'hibou', 'lapin', 'cerf', 'raton'];
+    const animals = ANIMAL_IDS.slice(0, 7);
     const players: Client[] = [];
     for (let i = 0; i < 7; i++) {
       const c = connect();
@@ -145,7 +146,7 @@ describe('multijoueur de bout en bout', () => {
     // même animal refusé
     const dup = connect();
     await emit(dup.s, 'session:resume', { code: created.code });
-    expect((await emit<{ ok: boolean }>(dup.s, 'player:join', { name: 'Dup', animal: 'renard' })).ok).toBe(false);
+    expect((await emit<{ ok: boolean }>(dup.s, 'player:join', { name: 'Dup', animal: animals[0] })).ok).toBe(false);
 
     expect((await emit<{ ok: boolean }>(players[0].s, 'act', { type: 'start' })).ok).toBe(false); // un joueur ne peut pas lancer
     await emit(host.s, 'act', { type: 'setSettings', impostors: 2 });
@@ -256,12 +257,13 @@ describe('parcours avant lancement', () => {
     expect((await emit<{ status: string }>(joiner.s, 'room:check', { code: created.code })).status).toBe('open');
     const c4 = connect();
     await emit(c4.s, 'session:resume', { code: created.code });
-    expect((await emit<{ ok: boolean }>(c4.s, 'player:join', { name: 'Z', animal: 'chat' })).ok).toBe(true);
+    expect((await emit<{ ok: boolean }>(c4.s, 'player:join', { name: 'Z', animal: ANIMAL_IDS[10] })).ok).toBe(true);
     await until(host, (s) => s.players.length === 4);
     expect((await emit<{ status: string }>(joiner.s, 'room:check', { code: created.code })).status).toBe('full');
     const c5 = connect();
     await emit(c5.s, 'session:resume', { code: created.code });
-    expect((await emit<{ ok: boolean; error: string }>(c5.s, 'player:join', { name: 'Trop', animal: 'canard' })).ok).toBe(false); // plein, vérifié serveur
+    const trop = await emit<{ ok: boolean; error: string }>(c5.s, 'player:join', { name: 'Trop', animal: ANIMAL_IDS[11] });
+    expect(trop).toMatchObject({ ok: false, error: 'Ce salon est complet.' }); // plein, vérifié serveur
     c5.s.disconnect();
 
     // droits : un joueur ne modifie pas les paramètres ni ne lance
@@ -283,7 +285,7 @@ describe('parcours avant lancement', () => {
     [host, joiner, c4, ...joined].forEach((c) => c.s.disconnect());
   }, 30000);
 });
-const ANIMAL = ['renard', 'loup', 'ours', 'hibou'];
+const ANIMAL = ANIMAL_IDS.slice(0, 4);
 
 describe('enchaîner deux parties dans le même salon', () => {
   it('mêmes liens, rien de l’ancienne partie, mélange rejoué une fois par partie', async () => {
@@ -538,4 +540,98 @@ describe('présence (sockets)', () => {
     await until(host, (s) => s.players.find((p) => p.id === id)!.connected === true);
     [host, back].forEach((c) => c.s.disconnect());
   }, 15000);
+});
+
+describe('salon de 25 joueurs (sockets)', () => {
+  it('25 animaux distincts, 26e refusé, reprise de place salon plein, manche complète jusqu’au résultat du vote', async () => {
+    const host = connect();
+    expect((await emit<{ ok: boolean }>(host.s, 'room:create', { maxPlayers: MAX_PLAYERS + 1, impostors: 1 })).ok).toBe(false);
+    const created = await emit<{ ok: boolean; code: string; adminToken: string }>(host.s, 'room:create', {
+      maxPlayers: MAX_PLAYERS,
+      impostors: 3,
+    });
+    expect(created.ok).toBe(true);
+    await emit(host.s, 'session:resume', { code: created.code, adminToken: created.adminToken });
+    await until(host, (s) => s.viewer === 'host' && s.maxPlayers === MAX_PLAYERS);
+
+    const players: Client[] = [];
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const c = connect();
+      await emit(c.s, 'session:resume', { code: created.code });
+      const r = await emit<{ ok: boolean; token: string }>(c.s, 'player:join', { name: `Joueur ${i + 1}`, animal: ANIMAL_IDS[i] });
+      expect(r.ok, `joueur ${i + 1}`).toBe(true);
+      c.token = r.token;
+      players.push(c);
+    }
+    const full = await until(host, (s) => s.players.length === MAX_PLAYERS);
+    expect(new Set(full.players.map((p) => p.animal)).size).toBe(MAX_PLAYERS);
+    expect(new Set(full.takenAnimals)).toEqual(new Set(ANIMAL_IDS.slice(0, MAX_PLAYERS)));
+
+    // 26e : refusé côté serveur pour salon complet (la capacité est contrôlée avant l’animal)
+    const extra = connect();
+    expect((await emit<{ status: string }>(extra.s, 'room:check', { code: created.code })).status).toBe('full');
+    await emit(extra.s, 'session:resume', { code: created.code });
+    expect(await emit(extra.s, 'player:join', { name: 'Joueur 26', animal: ANIMAL_IDS[0] })).toMatchObject({
+      ok: false,
+      error: 'Ce salon est complet.',
+    });
+    expect((await until(extra, (s) => s.viewer === 'visitor')).players.length).toBe(MAX_PLAYERS);
+
+    // reprise de place salon plein : même joueur, même animal, aucune place consommée
+    const leaving = players[3];
+    const id = (await until(leaving, (s) => !!s.me)).me!.id;
+    leaving.s.disconnect();
+    await until(host, (s) => s.players.find((p) => p.id === id)!.connected === false);
+    const back = connect();
+    expect(await emit(back.s, 'session:resume', { code: created.code, playerToken: leaving.token })).toMatchObject({
+      ok: true,
+      viewer: 'player',
+    });
+    const resumed = await until(back, (s) => s.viewer === 'player');
+    expect(resumed.me!.id).toBe(id);
+    expect(resumed.players.find((p) => p.id === id)!.animal).toBe(ANIMAL_IDS[3]);
+    await until(host, (s) => s.players.find((p) => p.id === id)!.connected === true);
+    expect(host.state!.players.length).toBe(MAX_PLAYERS);
+    back.token = leaving.token;
+    players[3] = back;
+
+    // manche complète avec les règles existantes
+    expect((await act(host, { type: 'start' })).ok).toBe(true);
+    await until(host, (s) => s.phase === 'words');
+    await act(host, { type: 'setWords', civil: 'NEIGE', impostor: 'GIVRE' });
+    await untilAll(players, (s) => s.phase === 'clues');
+    const roles = host.state!.host!.roles;
+    expect(Object.values(roles).filter((r) => r === 'impostor').length).toBe(3);
+    expect(host.state!.order.length).toBe(MAX_PLAYERS);
+    for (const c of players) expect(c.state!.me!.word).toBe(c.state!.me!.role === 'civil' ? 'NEIGE' : 'GIVRE');
+    await finishClues(host);
+    expect(host.state!.clueLog[0].entries.length).toBe(MAX_PLAYERS);
+    await untilAll(players, (s) => s.phase === 'victim');
+    const imps = players.filter((c) => c.state!.me!.role === 'impostor');
+    const victim = players.find((c) => c.state!.me!.role === 'civil')!.state!.me!.id;
+    for (const c of imps) await act(c, { type: 'pickVictim', targetId: victim });
+    await until(imps[0], (s) => s.me!.victim?.unanimous === victim);
+    expect((await act(imps[0], { type: 'confirmVictim' })).ok).toBe(true);
+    await until(host, (s) => s.phase === 'debrief');
+    await act(host, { type: 'skipDebrief' });
+    await untilAll(players, (s) => s.phase === 'vote');
+
+    // 23 votes contre un imposteur, son propre vote blanc ; la clôture est immédiate quand tous ont voté
+    const survivors = players.filter((c) => c.state!.me!.alive);
+    expect(survivors.length).toBe(MAX_PLAYERS - 1);
+    const target = imps[0].state!.me!.id;
+    for (const c of survivors) expect((await act(c, { type: 'vote', targetId: c === imps[0] ? null : target })).ok).toBe(true);
+    const after = await until(host, (s) => s.phase === 'words');
+    expect(after.announcement).toMatchObject({
+      kind: 'vote',
+      outcome: 'eliminated',
+      eliminatedId: target,
+      tally: { [target]: MAX_PLAYERS - 2 },
+      blank: 1,
+      absent: 0,
+    });
+    expect(after.players.find((p) => p.id === target)!.revealedRole).toBe('impostor');
+    expect(after.players.filter((p) => p.alive).length).toBe(MAX_PLAYERS - 2);
+    expect(after.round).toBe(2);
+  }, 30000);
 });
