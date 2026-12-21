@@ -1,9 +1,12 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { ANIMAL_IDS } from '../shared/animals';
 import {
+  CHAT_HISTORY,
+  MAX_CHAT_LENGTH,
   MAX_CLUE_LENGTH,
   MAX_PLAYERS,
   type ActionResult,
+  type ChatMessage,
   type Announcement,
   type ClueSkip,
   type Phase,
@@ -110,6 +113,9 @@ export class Game {
   endReason: 'victory' | 'interrupted' | null = null;
   /** Manche en cours sans indices ni victime : débrief puis vote. */
   debriefOnly = false;
+  /** Chat privé des imposteurs de la partie en cours (50 derniers messages, vidé par la remise à zéro). */
+  chat: ChatMessage[] = [];
+  private chatSeq = 0;
   /** Mots de la manche qui vient de se terminer (réutilisés par un débrief et vote). */
   private lastWords: { civil: string; impostor: string } | null = null;
 
@@ -547,6 +553,31 @@ export class Game {
     return ok;
   }
 
+  // ───────── chat privé des imposteurs ─────────
+  /**
+   * Accès au chat (envoi et réception de l’historique) : rôles révélés, partie en cours, joueur imposteur vivant,
+   * et au moins deux imposteurs vivants. Un imposteur éliminé perd l’accès, comme tous à la fin de partie.
+   */
+  canChat(playerId: string): boolean {
+    const p = this.player(playerId);
+    if (!p?.alive || p.role !== 'impostor') return false;
+    if (!this.rolesRevealed || this.phase === 'lobby' || this.phase === 'ended') return false;
+    return this.aliveImpostors().length >= 2;
+  }
+
+  sendChat(playerId: string, textRaw: unknown): ActionResult {
+    if (!this.canChat(playerId)) return fail('Chat réservé aux imposteurs en jeu.');
+    if (typeof textRaw !== 'string') return fail('Message invalide.');
+    const text = cleanText(textRaw, 10_000);
+    if (!text) return fail('Écris un message avant de l’envoyer.');
+    if ([...text].length > MAX_CHAT_LENGTH) return fail(`Message trop long (${MAX_CHAT_LENGTH} caractères maximum).`);
+    const p = this.player(playerId)!;
+    this.chat.push({ id: ++this.chatSeq, playerId, name: p.name, text, at: this.now() });
+    if (this.chat.length > CHAT_HISTORY) this.chat.splice(0, this.chat.length - CHAT_HISTORY);
+    this.touch();
+    return ok;
+  }
+
   // ───────── victoire ─────────
   /**
    * Règle unique, sur les joueurs vivants uniquement (un déconnecté reste vivant) :
@@ -666,6 +697,7 @@ export class Game {
     this.debriefOnly = false;
     this.lastWords = null;
     this.rolesRevealed = false;
+    this.chat = [];
     this.gameIndex++;
   }
 

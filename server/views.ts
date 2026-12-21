@@ -78,6 +78,8 @@ export function viewFor(g: Game, who: Identity, now: number): ClientState {
         victim: victimView,
         myPick: g.victimPicks.get(me.id) ?? null,
         myVote: g.phase === 'vote' ? g.votes.get(me.id) : undefined,
+        // Historique transmis seulement si l’accès est vérifié pour ce joueur, à chaque état envoyé.
+        ...(g.canChat(me.id) ? { chat: g.chat } : {}),
       };
     }
   }

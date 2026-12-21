@@ -122,6 +122,9 @@ function handleAct(g: Game, who: Identity, msg: Record<string, unknown>): Action
         return g.confirmVictim(who.id);
       case 'vote':
         return g.vote(who.id, typeof msg.targetId === 'string' ? msg.targetId : null);
+      case 'chat':
+        // Salon et session viennent du socket (session:resume) ; le moteur vérifie rôle et état du joueur.
+        return g.sendChat(who.id, msg.text);
     }
   }
   return { ok: false, error: 'Action non autorisée.' };

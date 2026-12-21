@@ -635,3 +635,99 @@ describe('salon de 25 joueurs (sockets)', () => {
     expect(after.round).toBe(2);
   }, 30000);
 });
+
+describe('chat privé des imposteurs (sockets)', () => {
+  it('envoi, refus d’un civil, aucune fuite, reconnexion, retrait à l’élimination, vidé par une nouvelle partie', async () => {
+    const host = connect();
+    const created = await emit<{ code: string; adminToken: string }>(host.s, 'room:create', { maxPlayers: 6, impostors: 2 });
+    await emit(host.s, 'session:resume', { code: created.code, adminToken: created.adminToken });
+    const ps: Client[] = [];
+    for (let i = 0; i < 6; i++) {
+      const c = connect();
+      await emit(c.s, 'session:resume', { code: created.code });
+      c.token = (await emit<{ token: string }>(c.s, 'player:join', { name: `C${i}`, animal: ANIMAL_IDS[i] })).token;
+      ps.push(c);
+    }
+    await until(host, (s) => s.players.length === 6);
+    expect((await act(host, { type: 'start' })).ok).toBe(true);
+    await until(host, (s) => s.phase === 'words');
+    // pendant le mélange : rôles non révélés, chat fermé
+    await act(host, { type: 'setWords', civil: 'Sapin', impostor: 'Bambou' });
+    await until(host, (s) => s.phase === 'shuffle');
+    expect(await act(ps[0], { type: 'chat', text: 'trop tôt' })).toMatchObject({ ok: false });
+    await untilAll(ps, (s) => s.phase === 'discovery' || s.phase === 'clues');
+    const roles = host.state!.host!.roles;
+    const imps = ps.filter((c) => roles[c.state!.me!.id] === 'impostor');
+    const civs = ps.filter((c) => roles[c.state!.me!.id] === 'civil');
+    expect(imps).toHaveLength(2);
+    for (const c of imps) expect(c.state!.me!.chat).toEqual([]);
+    for (const c of civs) expect(c.state!.me!.chat).toBeUndefined();
+
+    // envoi : reçu par les deux imposteurs, en texte brut
+    expect(await act(imps[0], { type: 'chat', text: '<i>On vise qui ?</i>' })).toEqual({ ok: true });
+    await untilAll(imps, (s) => s.me!.chat?.length === 1);
+    expect(imps[1].state!.me!.chat![0]).toMatchObject({ playerId: imps[0].state!.me!.id, text: '<i>On vise qui ?</i>' });
+    expect(await act(imps[1], { type: 'chat', text: 'x'.repeat(201) })).toMatchObject({ ok: false });
+
+    // tentative d’un civil par socket : refusée, rien de stocké, rien reçu
+    expect(await act(civs[0], { type: 'chat', text: 'je veux lire' })).toEqual({ ok: false, error: 'Chat réservé aux imposteurs en jeu.' });
+    const visitor = connect();
+    await emit(visitor.s, 'session:resume', { code: created.code });
+    await until(visitor, (s) => s.viewer === 'visitor');
+    await quiet(200);
+    for (const c of [...civs, host, visitor]) {
+      const json = JSON.stringify(c.state);
+      expect(json).not.toContain('On vise qui');
+      expect(json).not.toContain('je veux lire');
+    }
+    expect(imps[0].state!.me!.chat).toHaveLength(1);
+
+    // reconnexion autorisée : l’historique revient
+    imps[1].s.disconnect();
+    const back = connect();
+    await emit(back.s, 'session:resume', { code: created.code, playerToken: imps[1].token });
+    const resumed = await until(back, (s) => s.viewer === 'player');
+    expect(resumed.me!.chat!.map((m) => m.text)).toEqual(['<i>On vise qui ?</i>']);
+    back.token = imps[1].token;
+    imps[1] = back;
+
+    // élimination d’un imposteur au vote : l’éliminé et le dernier imposteur perdent l’accès
+    await until(host, (s) => s.phase === 'clues');
+    await finishClues(host);
+    await until(host, (s) => s.phase === 'victim');
+    await untilAll(imps, (s) => s.phase === 'victim');
+    const victim = civs[0].state!.me!.id;
+    for (const c of imps) await act(c, { type: 'pickVictim', targetId: victim });
+    await until(imps[0], (s) => s.me!.victim?.unanimous === victim);
+    expect((await act(imps[0], { type: 'confirmVictim' })).ok).toBe(true);
+    await until(host, (s) => s.phase === 'debrief');
+    await act(host, { type: 'skipDebrief' });
+    const all = [...imps, ...civs.slice(1)];
+    await untilAll(all, (s) => s.phase === 'vote');
+    const target = imps[0].state!.me!.id;
+    for (const c of all) await act(c, { type: 'vote', targetId: c === imps[0] ? civs[1].state!.me!.id : target });
+    await until(host, (s) => s.phase === 'words');
+    expect(host.state!.announcement).toMatchObject({ outcome: 'eliminated', eliminatedId: target });
+    await untilAll(imps, (s) => s.phase === 'words');
+    for (const c of imps) {
+      expect(c.state!.me!.chat).toBeUndefined();
+      expect(JSON.stringify(c.state)).not.toContain('On vise qui');
+      expect(await act(c, { type: 'chat', text: 'encore là ?' })).toMatchObject({ ok: false });
+    }
+
+    // nouvelle partie : historique vidé
+    await act(host, { type: 'interrupt', gameIndex: host.state!.gameIndex });
+    await until(host, (s) => s.phase === 'ended');
+    await act(host, { type: 'newGame' });
+    await act(host, { type: 'start' });
+    await until(host, (s) => s.phase === 'words');
+    await act(host, { type: 'setWords', civil: 'Neige', impostor: 'Givre' });
+    const players = [imps[0], imps[1], ...civs];
+    await untilAll(players, (s) => s.gameIndex === 1 && (s.phase === 'discovery' || s.phase === 'clues'));
+    const roles2 = host.state!.host!.roles;
+    for (const c of players) {
+      if (roles2[c.state!.me!.id] === 'impostor') expect(c.state!.me!.chat).toEqual([]);
+      else expect(c.state!.me!.chat).toBeUndefined();
+    }
+  }, 30000);
+});
