@@ -25,6 +25,18 @@ export const MAX_CLUE_LENGTH = 80;
  */
 export const MAX_PLAYERS = 25;
 
+/** Chat privé des imposteurs : longueur maximale d’un message et nombre de messages gardés par partie. */
+export const MAX_CHAT_LENGTH = 200;
+export const CHAT_HISTORY = 50;
+/** Message du chat privé (texte brut, identité figée à l’envoi). */
+export interface ChatMessage {
+  id: number;
+  playerId: string;
+  name: string;
+  text: string;
+  at: number;
+}
+
 /** Un passage de la manche : identité figée au moment du tirage de l'ordre. */
 export interface ClueEntry {
   playerId: string;
@@ -112,6 +124,11 @@ export interface ClientState {
     myPick: string | null;
     /** undefined = pas de vote ; null = abstention explicite ; string = candidat. */
     myVote: string | null | undefined;
+    /**
+     * Chat privé des imposteurs : présent uniquement si ce joueur y a accès (imposteur vivant, rôles révélés,
+     * au moins deux imposteurs vivants, partie en cours). Absent pour tous les autres, organisateur compris.
+     */
+    chat?: ChatMessage[];
   };
 
   host?: {

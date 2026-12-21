@@ -477,6 +477,10 @@ td img, td svg { vertical-align: middle; display: inline-block; }
   .game-camp { display: flex; flex-direction: column; min-width: 0; }
   .game-camp .camp-wrap { flex: 1 1 auto; display: flex; flex-direction: column; }
   .game-camp .camp-stage { flex: 1 1 0; min-height: 0; }
+  /* Chat privé ouvert : panneau sous le profil, le carnet garde sa place dessous (défilement interne). */
+  .game-chat { flex: 1.35 1 0; min-height: 240px; display: flex; flex-direction: column; }
+  .game-chat > .chat { flex: 1 1 auto; }
+  .game-grid[data-chat] .game-history { min-height: 140px; }
   /* Écran de fin : résultats bornés à ~la moitié de la hauteur (défilement interne visible, « Nouvelle partie » toujours
      à l’écran) pour laisser au camp une place visible dessous, quel que soit le nombre de joueurs. */
   .game-main:has(.end) > .panel { max-height: calc((100dvh - 28px) * .52); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #cdb09980 transparent; }
@@ -535,3 +539,45 @@ td img, td svg { vertical-align: middle; display: inline-block; }
 .camp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 14px; margin: 0 0 6px; }
 .camp-head .camp-count { margin: 0; }
 .camp-title { display: inline-flex; align-items: center; gap: 7px; font-family: Georgia, serif; font-weight: 700; font-size: .95rem; color: var(--wen-beige); }
+
+/* ── Chat privé des imposteurs ── */
+/* Profil : identité puis « Ma carte » et « Chat privé » (même gabarit pour tous les rôles) ; passage à la ligne si le pseudo est long. */
+.profile-top { flex-wrap: wrap; row-gap: 8px; }
+.profile-id { flex: 1 1 90px; min-width: auto; } /* ne descend pas sous le mot le plus long du pseudo : sinon les boutons passent à la ligne */
+.profile-id strong { overflow-wrap: break-word; }
+.profile-id small { white-space: nowrap; }
+.profile-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.profile-actions .btn { min-height: 40px; padding: 6px 11px; font-size: .92rem; }
+.chat-btn { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 12px; background: #4a1f2a; border-color: #b0606c; color: var(--ivory); }
+.chat-btn.on { background: var(--wen-bordeaux); }
+.chat-unread { position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; background: var(--orange); color: var(--wen-ink); font-size: .74rem; font-weight: 800; box-shadow: 0 0 0 2px var(--night-1); }
+.chat { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.game-grid .panel.chat { padding: 0; }
+.chat-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #cdb09933; }
+.chat-head-icon { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #4a1f2a; border: 1px solid #b0606c; color: #e8b9a8; }
+.chat-head-text { flex: 1; min-width: 0; }
+.chat-head-text h3 { margin: 0; font-size: 1.05rem; }
+.chat-head-text small { font-size: .78rem; }
+.chat-close { all: unset; box-sizing: border-box; flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid #e8d8c944; border-radius: 10px; background: var(--night-2); color: var(--ivory); font-size: 1.35rem; line-height: 1; cursor: pointer; }
+.chat-close:focus-visible, .chat-btn:focus-visible { outline: 3px solid var(--orange-hi); outline-offset: 2px; }
+.chat-list { list-style: none; margin: 0; padding: 12px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: #cdb09966 transparent; }
+.chat-empty { margin: auto 0; text-align: center; font-size: .88rem; }
+.chat-msg { display: flex; align-items: flex-start; gap: 8px; }
+.chat-msg.mine { justify-content: flex-end; }
+.chat-msg .medal { margin-top: 16px; }
+.chat-bubble-wrap { display: flex; flex-direction: column; min-width: 0; max-width: 86%; }
+.chat-msg.mine .chat-bubble-wrap { align-items: flex-end; }
+.chat-name { font-size: .78rem; font-weight: 700; color: var(--wen-beige); margin-bottom: 3px; overflow-wrap: anywhere; }
+.chat-bubble { margin: 0; padding: 7px 11px; border-radius: 10px; background: var(--night-2); border: 1px solid #e8d8c926; color: var(--ivory); font-size: .93rem; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-msg.mine .chat-bubble { background: #5a2f38; border-color: #a0695a; }
+.chat-form { display: flex; gap: 8px; padding: 10px 12px 2px; border-top: 1px solid #cdb09933; }
+.chat-form input { flex: 1 1 0; min-width: 0; min-height: 44px; }
+.chat-form .btn { flex: none; min-height: 44px; padding: 8px 14px; }
+.chat-count { display: block; padding: 2px 12px 8px; text-align: right; font-size: .74rem; }
+@keyframes chatUp { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .game-chat > .chat { animation: none; } }
+/* Téléphone : tiroir opaque posé sur la barre d'action (--dock-space, mesuré), qui reste visible et utilisable dessous. */
+@media (max-width: 979px), (max-height: 559px) {
+  .game-chat { position: fixed; left: 0; right: 0; bottom: var(--dock-space, 0px); z-index: 40; height: min(62dvh, max(220px, calc(100dvh - var(--dock-space, 0px) - 110px))); }
+  .game-chat > .chat { height: 100%; border-radius: 16px 16px 0 0; border-color: var(--wen-beige-line); background: linear-gradient(180deg, #1c2740, #141d31); box-shadow: 0 -10px 30px #000c; padding-bottom: env(safe-area-inset-bottom); animation: chatUp .2s ease-out; }
+}

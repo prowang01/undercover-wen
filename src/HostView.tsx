@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ActionResult, ClientState, PublicPlayer } from '../shared/types';
 import { Animal } from './animals';
 import { AnnouncementBanner, GameLayout, Countdown, CopyButton, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
@@ -19,14 +19,24 @@ export function HostView({ state, now, act, adminLink }: Props) {
   const [err, setErr] = useState('');
   const [civil, setCivil] = useState('');
   const [impostor, setImpostor] = useState('');
-  const [confirmStop, setConfirmStop] = useState(false);
-  const [normalFor, setNormalFor] = useState(0); // manche pour laquelle « Manche normale » a été choisie
+  // Choix locaux rattachés à une partie et à une manche précises : rien ne passe d'une partie à la suivante.
+  const roundKey = `${state.gameIndex}-${state.round}`;
+  const [stopFor, setStopFor] = useState<number | null>(null); // partie dont la fin est en attente de confirmation
+  const confirmStop = stopFor === state.gameIndex;
+  const setConfirmStop = (on: boolean) => setStopFor(on ? state.gameIndex : null);
+  const [normalFor, setNormalFor] = useState(''); // manche (partie-manche) pour laquelle « Manche normale » a été choisie
   const [pending, setPending] = useState(false);
   // Choix des mots (local à la préparation, rien n'est lancé tant que « Lancer le round » n'est pas cliqué).
-  const [wordsChoice, setWordsChoice] = useState<{ round: number; mode: 'change' } | null>(null);
-  const choice = wordsChoice?.round === state.round ? wordsChoice.mode : null;
+  const [wordsChoice, setWordsChoice] = useState<{ key: string; mode: 'change' } | null>(null);
+  const choice = wordsChoice?.key === roundKey ? wordsChoice.mode : null;
+  // Mots tapés mais non distribués : effacés à chaque nouvelle partie.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: remise à zéro voulue à chaque changement de partie
+  useEffect(() => {
+    setCivil('');
+    setImpostor('');
+  }, [state.gameIndex]);
   const reusable = host.reusableWords;
-  const askWords = state.phase === 'words' && state.canDebriefOnly && normalFor === state.round && !!reusable && !choice;
+  const askWords = state.phase === 'words' && state.canDebriefOnly && normalFor === roundKey && !!reusable && !choice;
   const byId = (id: string) => state.players.find((p) => p.id === id);
   const activeId = state.phase === 'clues' ? state.order[state.currentIdx] : null;
 
@@ -166,11 +176,11 @@ export function HostView({ state, now, act, adminLink }: Props) {
 
       {(state.phase === 'debrief' || state.phase === 'vote') && <DebriefOnlyNote state={state} />}
 
-      {state.phase === 'words' && state.canDebriefOnly && normalFor !== state.round && (
+      {state.phase === 'words' && state.canDebriefOnly && normalFor !== roundKey && (
         <>
           <h3>Manche {state.round}</h3>
           <div className="btn-row">
-            <button className="btn btn-primary big" onClick={() => setNormalFor(state.round)}>
+            <button className="btn btn-primary big" onClick={() => setNormalFor(roundKey)}>
               Manche normale
             </button>
             <button
@@ -209,14 +219,14 @@ export function HostView({ state, now, act, adminLink }: Props) {
             >
               Garder les mêmes mots et lancer
             </button>
-            <button className="btn big" onClick={() => setWordsChoice({ round: state.round, mode: 'change' })}>
+            <button className="btn big" onClick={() => setWordsChoice({ key: roundKey, mode: 'change' })}>
               Changer les mots
             </button>
           </div>
         </>
       )}
 
-      {state.phase === 'words' && !askWords && !(state.canDebriefOnly && normalFor !== state.round) && (
+      {state.phase === 'words' && !askWords && !(state.canDebriefOnly && normalFor !== roundKey) && (
         <>
           <h3>Round {state.round} : nouveaux mots</h3>
           <p className="muted">

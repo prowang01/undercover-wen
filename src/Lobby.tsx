@@ -147,6 +147,26 @@ export function Lobby({ state, isHost, act, onLeave }: Props) {
         )}
       </section>
 
+      {/* Lancement (ou attente) avant la liste : visible sans défiler, même à 25 joueurs. */}
+      {isHost ? (
+        <section className="panel launch">
+          <button className="btn btn-primary big" disabled={!!state.startIssue} onClick={() => run('start')}>
+            Lancer la partie
+          </button>
+          {state.startIssue ? (
+            <p className="muted" role="status">
+              {state.startIssue}
+            </p>
+          ) : (
+            <p className="muted">Tu peux lancer dès maintenant, sans attendre que le salon soit plein.</p>
+          )}
+        </section>
+      ) : (
+        <p className="wait launch" role="status">
+          {state.gameIndex > 0 ? 'L’organisateur prépare une nouvelle partie.' : 'En attente du lancement par l’organisateur…'}
+        </p>
+      )}
+
       <section className="panel">
         <div className="members-head">
           <h3>Participants</h3>
@@ -181,25 +201,6 @@ export function Lobby({ state, isHost, act, onLeave }: Props) {
           })}
         </ul>
       </section>
-
-      {isHost ? (
-        <section className="panel">
-          <button className="btn btn-primary big" disabled={!!state.startIssue} onClick={() => run('start')}>
-            Lancer la partie
-          </button>
-          {state.startIssue ? (
-            <p className="muted" role="status">
-              {state.startIssue}
-            </p>
-          ) : (
-            <p className="muted">Tu peux lancer dès maintenant, sans attendre que le salon soit plein.</p>
-          )}
-        </section>
-      ) : (
-        <p className="wait" role="status">
-          {state.gameIndex > 0 ? 'L’organisateur prépare une nouvelle partie.' : 'En attente du lancement par l’organisateur…'}
-        </p>
-      )}
     </div>
   );
 }

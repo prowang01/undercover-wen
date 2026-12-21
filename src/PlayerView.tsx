@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActionResult, ClientState, PublicPlayer } from '../shared/types';
 import { ANIMALS } from '../shared/animals';
 import { Animal } from './animals';
 import { Lobby } from './Lobby';
 import { removeToken, emitAck } from './socket';
-import { AnnouncementBanner, GameLayout, Countdown, PHASE_LABEL, ShuffleDeck, roleLabel } from './ui';
+import { AnnouncementBanner, GameLayout, Countdown, PHASE_LABEL, PHONE_QUERY, ShuffleDeck, roleLabel, useMedia } from './ui';
 import { Camp, RosterGrid } from './camp';
 import { SecretCard } from './SecretCard';
+import { ChatButton, ChatPanel, useChatUnread } from './chat';
 import { ClueForm, ClueHistory, DebriefOnlyNote, CurrentSpeaker, ORDER_PHASES } from './clues';
 
 interface Props {
@@ -26,6 +27,13 @@ function JoinForm({ state, join }: { state: ClientState; join: Props['join'] }) 
   const [animal, setAnimal] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // Animal choisi puis pris par quelqu'un d'autre avant « Rejoindre » : la sélection est retirée et le joueur prévenu.
+  const takenNow = !!animal && state.takenAnimals.includes(animal);
+  useEffect(() => {
+    if (!takenNow) return;
+    setError(`${ANIMALS.find((a) => a.id === animal)?.name ?? 'Cet animal'} vient d’être pris : choisis un autre animal.`);
+    setAnimal('');
+  }, [takenNow, animal]);
 
   if (state.phase !== 'lobby') {
     return (
@@ -56,7 +64,10 @@ function JoinForm({ state, join }: { state: ClientState; join: Props['join'] }) 
     setBusy(true);
     const r = await join(name, animal);
     setBusy(false);
-    if (!r.ok) setError(r.error);
+    if (!r.ok) {
+      setError(r.error);
+      if (r.error === 'Cet animal est déjà pris.') setAnimal('');
+    }
   };
 
   return (
@@ -78,7 +89,10 @@ function JoinForm({ state, join }: { state: ClientState; join: Props['join'] }) 
               type="button"
               disabled={taken}
               className={`animal-opt ${animal === a.id ? 'selected' : ''}`}
-              onClick={() => setAnimal(a.id)}
+              onClick={() => {
+                setAnimal(a.id);
+                setError('');
+              }}
               aria-pressed={animal === a.id}
             >
               <Animal id={a.id} size={56} className={taken ? 'dim' : ''} />
@@ -106,6 +120,22 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
   // Sélection provisoire du vote collectif : locale, ce n'est PAS un vote enregistré.
   const [sel, setSel] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  // Chat privé : accès décidé par le serveur (historique présent ou non) ; ouverture locale, refermée si l'accès disparaît.
+  const chatAccess = !!me?.chat;
+  const [chatOpen, setChatOpen] = useState(false);
+  const closeChat = useCallback(() => setChatOpen(false), []);
+  const unread = useChatUnread(me?.chat, me?.id ?? '', chatOpen && chatAccess);
+  useEffect(() => {
+    if (!chatAccess) setChatOpen(false);
+  }, [chatAccess]);
+  // Téléphone : à l'entrée d'une phase où ce joueur doit choisir une cible (nuit pour un imposteur vivant, vote pour un
+  // survivant qui n'a pas voté), le tiroir se referme pour laisser l'onglet « Joueurs » et la confirmation accessibles.
+  const phoneView = useMedia(PHONE_QUERY);
+  const mustPick = !!me && me.alive && ((phase === 'victim' && me.role === 'impostor') || (phase === 'vote' && me.myVote === undefined));
+  const pickPhase = mustPick ? `${phase}-${round}-${state.voteStage}` : null;
+  useEffect(() => {
+    if (pickPhase && phoneView) setChatOpen(false);
+  }, [pickPhase, phoneView]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: la sélection repart de zéro à chaque changement de phase, de manche ou d'étape
   useEffect(() => setSel(undefined), [phase, round, state.voteStage]);
   // Découverte : la carte s'affiche d'elle-même (10 s), puis se range au début des indices ; elle reste consultable via « Ma carte ».
@@ -155,6 +185,8 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
   }
 
   const myTurn = activeId === me.id;
+  // Phase où ce joueur doit choisir une cible (victime, vote) : ouvre « Joueurs » une fois ; sur téléphone, referme le chat.
+  const pickKey = pickable && onPick ? `${phase}-${round}-${state.voteStage}` : null;
 
   if (state.phase === 'lobby') {
     return (
@@ -219,13 +251,16 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
             <small>{me.alive ? 'Au camp' : 'Spectateur·rice'}</small>
           </div>
         </div>
-        <SecretCard
-          state={state}
-          open={card.open}
-          startRevealed={card.revealed}
-          onOpen={() => setCard({ open: true, revealed: false })}
-          onClose={() => setCard((c) => ({ ...c, open: false }))}
-        />
+        <div className="profile-actions">
+          <SecretCard
+            state={state}
+            open={card.open}
+            startRevealed={card.revealed}
+            onOpen={() => setCard({ open: true, revealed: false })}
+            onClose={() => setCard((c) => ({ ...c, open: false }))}
+          />
+          {chatAccess && <ChatButton open={chatOpen} unread={unread} onToggle={() => setChatOpen((o) => !o)} />}
+        </div>
       </div>
       <div className="profile-meta">
         <span>
@@ -382,7 +417,8 @@ function Playing({ state, now, act }: Pick<Props, 'state' | 'now' | 'act'>) {
       }
       roster={<RosterGrid {...seatProps} />}
       history={<ClueHistory state={state} />}
-      autoTab={pickable && onPick ? `${phase}-${round}-${state.voteStage}` : null}
+      autoTab={pickKey}
+      chat={chatOpen && chatAccess ? <ChatPanel state={state} act={act} onClose={closeChat} /> : undefined}
     />
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Announcement, ClientState, PublicPlayer, Role } from '../shared/types';
 import { Animal } from './animals';
 import { ANIMALS } from '../shared/animals';
@@ -149,6 +149,8 @@ interface GameLayoutProps {
   side?: ReactNode;
   /** Clé de la phase où ce joueur doit choisir une cible (null sinon) : ouvre « Joueurs » une seule fois à l’entrée. */
   autoTab?: string | null;
+  /** Chat privé ouvert (imposteurs) : PC colonne droite au-dessus du carnet, téléphone tiroir depuis le bas. */
+  chat?: ReactNode;
 }
 
 /**
@@ -156,11 +158,32 @@ interface GameLayoutProps {
  * PC : colonne gauche (action compacte + camp), colonne droite (profil + carnet). Téléphone : bandeau,
  * onglets Camp / Indices / Joueurs (vues locales, aucune action serveur) et zone d’action en bas.
  */
-export function GameLayout({ profile, main, camp, history, roster, side, autoTab }: GameLayoutProps) {
+export function GameLayout({ profile, main, camp, history, roster, side, autoTab, chat }: GameLayoutProps) {
   const [tab, setTab] = useState<GameTab>('camp');
   useEffect(() => {
     if (autoTab) setTab('players');
   }, [autoTab]);
+  // Téléphone : le tiroir du chat se pose au-dessus de la barre d'action (position réelle, même quand elle grandit),
+  // pour ne jamais masquer le chrono, la saisie d'indice ni les boutons de confirmation.
+  const grid = useRef<HTMLDivElement>(null);
+  const chatOpen = !!chat;
+  useEffect(() => {
+    const el = grid.current;
+    const dock = el?.querySelector<HTMLElement>('.game-main');
+    if (!chatOpen || !el || !dock) return;
+    const update = () =>
+      el.style.setProperty('--dock-space', `${Math.max(0, Math.round(window.innerHeight - dock.getBoundingClientRect().top))}px`);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(dock);
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [chatOpen]);
   const onKey = (e: React.KeyboardEvent) => {
     const i = TABS.findIndex(([id]) => id === tab);
     const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null;
@@ -171,7 +194,7 @@ export function GameLayout({ profile, main, camp, history, roster, side, autoTab
     document.getElementById(`tab-${t}`)?.focus();
   };
   return (
-    <div className="game-grid" data-tab={tab}>
+    <div className="game-grid" ref={grid} data-tab={tab} data-chat={chat ? 'open' : undefined}>
       <div className="game-tabs" role="tablist" aria-label="Vues de la partie" onKeyDown={onKey}>
         {TABS.map(([id, label]) => (
           <button
@@ -197,6 +220,7 @@ export function GameLayout({ profile, main, camp, history, roster, side, autoTab
       </div>
       <div className="game-right">
         <div className="game-profile">{profile}</div>
+        {chat && <div className="game-chat">{chat}</div>}
         <div className="game-history" id="panel-clues" data-panel="clues" role="tabpanel" aria-labelledby="tab-clues">
           {history}
         </div>
