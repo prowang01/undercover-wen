@@ -18,26 +18,6 @@ export const PHASE_LABEL: Record<ClientState['phase'], string> = {
   ended: 'Partie terminée',
 };
 
-export function Fire({ small = false }: { small?: boolean }) {
-  return (
-    <div className={`fire ${small ? 'fire-small' : ''}`} aria-hidden>
-      <div className="fire-glow" />
-      <svg viewBox="0 0 120 120" className="fire-svg">
-        <path d="M20 104 L100 88 M20 88 L100 104" stroke="#6b4426" strokeWidth="9" strokeLinecap="round" />
-        <g className="flame f1">
-          <path d="M60 18 C74 40 92 52 88 76 C86 92 72 100 60 100 C46 100 32 92 32 76 C30 54 50 44 60 18Z" fill="#ff6a1a" />
-        </g>
-        <g className="flame f2">
-          <path d="M60 40 C70 56 80 64 78 80 C76 92 68 98 60 98 C52 98 44 92 42 80 C40 64 54 58 60 40Z" fill="#ffa42e" />
-        </g>
-        <g className="flame f3">
-          <path d="M60 64 C66 72 70 78 68 86 C66 94 63 96 60 96 C57 96 54 94 52 86 C50 78 56 72 60 64Z" fill="#ffe08a" />
-        </g>
-      </svg>
-    </div>
-  );
-}
-
 /** Téléphone / fenêtre basse : disposition à onglets (mêmes seuils que le CSS de .game-grid). */
 export const PHONE_QUERY = '(max-width: 979px), (max-height: 559px)';
 

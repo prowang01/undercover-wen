@@ -2,41 +2,14 @@ import { useState } from 'react';
 import { ANIMALS } from '../shared/animals';
 
 /**
- * Avatars du pack « wen-cartoon » : WebP détourés (marges rognées, silhouette recadrée sur un carré
- * de 256 px) générés à partir des PNG sources de public/assets/wen-cartoon/animals/.
- * Aucun fond ni couleur propre au rôle : l’avatar est neutre.
+ * Portraits de la charte Wen : WebP 256 × 256 détourés, tous cadrés de la même façon (tête et col, marge ≈ 7 px),
+ * dans public/assets/wen/animaux/<id>.webp. Aucun fond ni couleur propre au rôle : l’avatar est neutre.
+ * Cadrage commun dans le médaillon : [taille de l’image en % du diamètre, décalage gauche %, décalage haut %].
+ * À 90 %, les oreilles, bois, crêtes et cols restent dans le cercle et lisibles dès 32 px.
  */
-/**
- * Cadrage par animal dans le médaillon : [taille de l’image en % du diamètre, décalage gauche %, décalage haut %].
- * Calculé pour que la largeur des joues ≈ 80 % du médaillon et que le menton garde une marge de ~6 %,
- * en limitant le dépassement des oreilles et des bois (≈ 20 % au plus). Les PNG ont des marges très différentes,
- * d’où une valeur par espèce plutôt qu’une largeur commune.
- */
-const FIT: Record<string, [number, number, number]> = {
-  renard: [94, 3.4, 2.7],
-  loup: [93, 3.8, 3.5],
-  ours: [87, 6.4, 8.9],
-  hibou: [88, 6.2, 8.2],
-  lapin: [104, -2.0, -7.9],
-  cerf: [108, -3.8, -11.5],
-  raton: [84, 8.0, 12.0],
-  herisson: [85, 7.3, 14.3],
-  chat: [88, 5.9, 8.2],
-  grenouille: [84, 8.0, 21.2],
-  sanglier: [89, 5.5, 7.0],
-  ecureuil: [84, 8.0, 14.7],
-  chauve: [84, 8.0, 12.7],
-  blaireau: [86, 7.2, 13.3],
-  loutre: [84, 8.0, 17.0],
-  lynx: [103, -1.3, -6.5],
-  elan: [106, -3.0, -6.2],
-  souris: [100, 0.1, 3.1],
-  corbeau: [84, 8.0, 15.0],
-  canard: [98, 1.4, -1.3],
-};
-const DEFAULT_FIT: [number, number, number] = [92, 4, 6];
+const FIT: [number, number, number] = [90, 5, 4];
 
-export const animalSrc = (id: string) => `/assets/wen-cartoon/web/${id}.webp`;
+export const animalSrc = (id: string) => `/assets/wen/animaux/${id}.webp`;
 
 interface AnimalProps {
   id: string;
@@ -105,8 +78,7 @@ export function Animal({ id, size = 72, className = '', eliminated = false, conn
       </span>
     );
   }
-  const fit = FIT[id] ?? DEFAULT_FIT;
-  // Médaillon circulaire opaque ; l’image déborde légèrement (oreilles, bois) sans être coupée.
+  // Médaillon circulaire opaque ; le portrait (oreilles, bois et col compris) reste dans le cercle.
   return (
     <span className={cls} style={{ width: size, height: size }}>
       <img
@@ -115,7 +87,7 @@ export function Animal({ id, size = 72, className = '', eliminated = false, conn
         decoding="async"
         draggable={false}
         className="portrait"
-        style={{ objectFit: 'contain', width: `${fit[0]}%`, height: `${fit[0]}%`, left: `${fit[1]}%`, top: `${fit[2]}%` }}
+        style={{ objectFit: 'contain', width: `${FIT[0]}%`, height: `${FIT[0]}%`, left: `${FIT[1]}%`, top: `${FIT[2]}%` }}
         onError={() => setFailed(id)}
       />
       {overlays}

@@ -19,6 +19,11 @@ export const CLUE_SKIP_LABEL: Record<ClueSkip, string> = {
   host: 'Tour passé par l’organisateur',
 };
 export const MAX_CLUE_LENGTH = 80;
+/**
+ * Capacité maximale d’un salon (organisateur non compté). Limite explicite, indépendante du nombre de portraits :
+ * chaque joueur a un animal distinct, le catalogue doit donc en contenir au moins autant (vérifié par les tests).
+ */
+export const MAX_PLAYERS = 25;
 
 /** Un passage de la manche : identité figée au moment du tirage de l'ordre. */
 export interface ClueEntry {

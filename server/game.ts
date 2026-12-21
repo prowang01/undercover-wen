@@ -1,7 +1,8 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { ANIMAL_IDS, MAX_PLAYERS } from '../shared/animals';
+import { ANIMAL_IDS } from '../shared/animals';
 import {
   MAX_CLUE_LENGTH,
+  MAX_PLAYERS,
   type ActionResult,
   type Announcement,
   type ClueSkip,

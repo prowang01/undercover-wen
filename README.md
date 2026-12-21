@@ -43,13 +43,14 @@ npm start           # écoute sur PORT (3000 par défaut)
 ## Architecture
 
 ```
-shared/   types partagés (ClientState, actions) et liste des animaux
+shared/   types partagés (ClientState, actions, capacité MAX_PLAYERS) et catalogue des 25 animaux
 server/   game.ts   moteur de jeu pur : règles, phases, votes, victoire (aucune dépendance réseau)
           views.ts  construit l'état filtré propre à chaque client (confidentialité)
           index.ts  Express + Socket.IO : salons en mémoire, échéances, diffusion des états
 src/      client React : App (routage), Lobby, PlayerView, HostView,
           camp (camp et placement des sièges), clues (indices et carnet), SecretCard (carte privée),
-          ui (composants communs), animals (avatars WebP), socket (connexion et reprise)
+          ui (composants communs), animals (avatars WebP), socket (connexion et reprise),
+          brand (logo Wen), theme (réglage d'événement « Noël au camp »)
 tests/    game.test.ts (règles), e2e.test.ts (serveur réel + sockets), camp-summary.test.ts
 docs/     SPEC.md (règles et décisions), PROGRESS.md (historique), captures du README
 ```
@@ -82,7 +83,7 @@ Il faut un hébergeur Node.js qui accepte les **WebSockets** et ne lance **qu'un
 - **Instance unique** : l'état n'est pas partagé entre instances ; ne pas en lancer plusieurs.
 - **Reprise par jeton** : le jeton est dans le navigateur. Changer de navigateur ou d'appareil impose de rouvrir le lien admin (organisateur) ; un joueur qui perd son jeton ne peut pas reprendre sa place.
 - **Hébergement gratuit** : mise en veille après inactivité, premier chargement lent, aucune garantie de disponibilité.
-- Pas de rejoindre en cours de partie, pas de pause des chronos, 20 joueurs au maximum.
+- Pas de rejoindre en cours de partie, pas de pause des chronos, 25 joueurs au maximum.
 - Pas d'anti-triche : rien n'empêche des joueurs de se montrer leur écran, ni d'échanger leurs mots en dehors de l'application.
 - La sécurité repose sur la confidentialité des liens et des jetons ; il n'y a ni limitation de débit ni audit de sécurité indépendant.
 - Mesuré seulement en usage réel : une soirée de 10 à 15 participants. Aucun test de charge n'a été fait.

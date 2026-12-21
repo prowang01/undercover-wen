@@ -116,6 +116,8 @@ export function ClueHistory({ state }: { state: ClientState }) {
   const log = state.clueLog;
   const latest = log.length - 1;
   const live = state.phase === 'clues';
+  // Fin de partie (victoire ou interruption) : la dernière manche est close, plus rien n’est « en cours » ni « à venir ».
+  const ended = state.phase === 'ended';
   return (
     <section className="panel clue-history" aria-label="Carnet d’indices">
       <h3>Carnet d’indices</h3>
@@ -129,7 +131,7 @@ export function ClueHistory({ state }: { state: ClientState }) {
               <summary>
                 Manche {r.round}
                 {r.debriefOnly ? ' — débrief et vote' : ''}
-                {current && state.phase !== 'words' ? ' · en cours' : ''}
+                {current && ended ? ' · terminée' : current && state.phase !== 'words' ? ' · en cours' : ''}
               </summary>
               {r.debriefOnly ? (
                 <p className="muted">Débrief et vote uniquement — aucun indice prévu</p>
@@ -145,7 +147,15 @@ export function ClueHistory({ state }: { state: ClientState }) {
                         <Animal id={e.animal} size={30} />
                         <span className="clue-who">{e.name}</span>
                         <span className={e.clue !== null ? 'clue-text' : 'clue-text clue-state'}>
-                          {e.clue !== null ? e.clue : e.skip ? CLUE_SKIP_SHORT[e.skip] : active ? 'En cours' : 'À venir'}
+                          {e.clue !== null
+                            ? e.clue
+                            : e.skip
+                              ? CLUE_SKIP_SHORT[e.skip]
+                              : active
+                                ? 'En cours'
+                                : ended
+                                  ? 'Non joué'
+                                  : 'À venir'}
                         </span>
                       </li>
                     );
